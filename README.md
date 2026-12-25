@@ -221,6 +221,7 @@ pnpm db:reset-keep-models     # 重置 DB 但保留模型配置
 | [DATABASE.md](docs/DATABASE.md) | 数据库、迁移、备份与原生 SQLite |
 | [MODELS.md](docs/MODELS.md) | 对话、Embedding 与视觉模型配置 |
 | [STABILITY-PLAN.md](docs/STABILITY-PLAN.md) | 稳定化阶段、复审方法与最新收口记录 |
+| [DEFECT-REVIEW-2026-10-10.md](docs/DEFECT-REVIEW-2026-10-10.md) | 2026-10-10 只读缺陷审查；条目尚未修复 |
 | [P0-TASK-LOOP.md](docs/P0-TASK-LOOP.md) | P0 任务闭环、运行记录与完成证据 |
 | [P1-PERSONAL-MODEL-PLAN.md](docs/P1-PERSONAL-MODEL-PLAN.md) | P1 可追溯个人模型实施计划与阶段出口 |
 | [P3-LOCAL-PROACTIVITY-PLAN.md](docs/P3-LOCAL-PROACTIVITY-PLAN.md) | P3 本地主动服务实施契约、路由规则与验收记录 |
