@@ -5,6 +5,7 @@ import { getModelConfigSafe, getModelSettingsInfo } from '../../src/models/confi
 import {
   deleteEmptySessions,
   deleteSession,
+  SessionSyncActiveError,
   getSession,
   listSessions,
   setSessionArchived,
@@ -106,7 +107,12 @@ export function registerSessionIpc() {
       return { ok: false, error: SESSION_BUSY_ERROR, busy: true };
     }
     const wasActive = getActiveSessionId() === id;
-    deleteSession(id);
+    try {
+      deleteSession(id);
+    } catch (error) {
+      if (error instanceof SessionSyncActiveError) return { ok: false, error: error.message };
+      throw error;
+    }
     if (wasActive) {
       const session = resetActiveSession();
       return { ok: true, replacementSession: toSessionInfo(session) };

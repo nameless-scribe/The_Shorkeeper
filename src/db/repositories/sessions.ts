@@ -156,8 +156,15 @@ export function updateSessionTitle(id: string, title: string, db: AppDatabase = 
   );
 }
 
+export class SessionSyncActiveError extends Error {}
+
 export function deleteSession(id: string, db: AppDatabase = getDatabase()): void {
   db.transaction(() => {
+    if (db.prepare("SELECT 1 FROM orbit_sync_sessions WHERE session_id = ? AND state <> 'closed'").get(id)) {
+      throw new SessionSyncActiveError('请先在星环连接中停止本会话同步');
+    }
+    db.prepare('DELETE FROM orbit_public_messages WHERE session_id = ?').run(id);
+    db.prepare('DELETE FROM orbit_sync_sessions WHERE session_id = ?').run(id);
     db.prepare(`DELETE FROM messages WHERE session_id = ?`).run(id);
     db.prepare(`DELETE FROM session_summaries WHERE session_id = ?`).run(id);
     db.prepare(`DELETE FROM sessions WHERE id = ?`).run(id);
@@ -191,6 +198,7 @@ export function deleteEmptySessions(
       `SELECT s.id
        FROM sessions s
        WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id)
+         AND NOT EXISTS (SELECT 1 FROM orbit_sync_sessions os WHERE os.session_id = s.id AND os.state <> 'closed')
        ${keepId ? 'AND s.id != ?' : ''}`,
     )
     .all(...(keepId ? [keepId] : [])) as { id: string }[];

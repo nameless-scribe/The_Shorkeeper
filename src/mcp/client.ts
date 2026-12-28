@@ -3,6 +3,11 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { McpServerInfo } from '../db/mcp-servers';
 import { listEnabledMcpServers } from '../db/mcp-servers';
 import type { JSONSchema, ToolDefinition, ToolContext, ToolResult } from '../tools/types';
+import { createToolError } from '../tools/result';
+import { awaitWithAbort } from '../agent/abort';
+import { callDigest } from '../agent/checkpoint-contract';
+import { isDatabaseReady } from '../db/state';
+import { claimMcpDispatch, finishMcpDispatch, stepRecordId } from '../db/repositories/task-runs';
 
 interface ConnectedServer {
   server: McpServerInfo;
@@ -56,13 +61,16 @@ export function contractFromMcpAnnotations(
 
 function mcpToolToDefinition(
   server: McpServerInfo,
-  tool: { name: string; description?: string; inputSchema?: unknown; annotations?: unknown },
+  tool: { name: string; description?: string; inputSchema?: unknown; annotations?: unknown; execution?: unknown },
   client: Client,
 ): ToolDefinition {
   const registeredName = mcpToolName(server.id, tool.name);
   const annotations = tool.annotations && typeof tool.annotations === 'object'
     ? (tool.annotations as McpToolAnnotations)
     : undefined;
+  const contract = contractFromMcpAnnotations(annotations)!;
+  const requiresTask = tool.execution !== null && typeof tool.execution === 'object'
+    && 'taskSupport' in tool.execution && tool.execution.taskSupport === 'required';
 
   return {
     name: registeredName,
@@ -70,18 +78,48 @@ function mcpToolToDefinition(
     parameters: toJsonSchema(tool.inputSchema),
     category: 'mcp',
     requiresPermission: ['mcp'],
-    sideEffects: contractFromMcpAnnotations(annotations),
+    sideEffects: contract,
     execute: async (args: unknown, ctx: ToolContext): Promise<ToolResult> => {
       if (ctx.signal.aborted) {
-        return { success: false, output: '', error: '已取消' };
+        return createToolError('已取消', 'cancelled');
       }
 
+      // These failures are known to precede SDK dispatch. SDK exceptions after
+      // callTool may instead come from output validation *after* a remote write.
+      if (args != null && (typeof args !== 'object' || Array.isArray(args))) return createToolError('MCP 参数必须是对象', 'invalid_arguments');
+      if (!client.transport) return createToolError('MCP 连接未就绪，尚未派发', 'network_failure');
+      if (requiresTask) return createToolError('此 MCP 工具需要任务式执行，当前未派发', 'invalid_arguments');
+      let dispatch: { key: string; stepId: string } | undefined;
+      if (contract.risk !== 'read') {
+        try {
+          if (!isDatabaseReady() || !ctx.runId || !ctx.callId
+              || ctx.stepId !== stepRecordId(ctx.runId, ctx.callId)) throw new Error('MCP 写入缺少可靠的运行记录，未执行');
+          const key = callDigest(JSON.stringify([server.id, tool.name]), JSON.stringify(args ?? {}));
+          const claim = claimMcpDispatch({ runId: ctx.runId, callId: ctx.callId, sessionId: ctx.sessionId, toolName: registeredName, key });
+          if (!claim.claimed) return createToolError('相同 MCP 调用仍在执行或结果未知，已阻止重复派发；请核对远端状态，不要改参数绕过保护', 'outcome_unknown', { blockingStepId: claim.blockingStepId });
+          dispatch = { key, stepId: ctx.stepId };
+        } catch (error) {
+          return createToolError(error instanceof Error ? error.message : String(error), 'internal_error');
+        }
+      }
+
+      const uncertain = (): ToolResult => {
+        if (dispatch) {
+          try { finishMcpDispatch(dispatch.stepId, dispatch.key, 'unknown'); }
+          catch {
+            // The durable pre-dispatch claim remains blocking if settlement fails.
+            return createToolError('MCP 已派发，但结果及收口记录无法确认；已停止重试，请核对远端状态和本地运行记录', 'outcome_unknown');
+          }
+        }
+        return createToolError('MCP 已派发，但未收到可确认的成功结果；可能已产生副作用，已停止重试，请核对远端状态', 'outcome_unknown');
+      };
       try {
-        const result = await client.callTool(
+        const result = await awaitWithAbort(client.callTool(
           { name: tool.name, arguments: (args ?? {}) as Record<string, unknown> },
           undefined,
           { signal: ctx.signal, timeout: 60_000 },
-        );
+        ), ctx.signal);
+        if (ctx.signal.aborted) return dispatch ? uncertain() : createToolError('已取消', 'cancelled');
 
         const textParts: string[] = [];
         if (Array.isArray(result.content)) {
@@ -98,12 +136,15 @@ function mcpToolToDefinition(
 
         const output = textParts.join('\n').trim() || JSON.stringify(result.content ?? null);
         if (result.isError) {
-          return { success: false, output, error: output || 'MCP 工具返回错误' };
+          // isError does not guarantee that a write had no partial effects.
+          return dispatch ? uncertain() : { ...createToolError(output || 'MCP 工具返回错误', 'external_service_failure'), output };
         }
+        if (dispatch) finishMcpDispatch(dispatch.stepId, dispatch.key, 'completed');
         return { success: true, output };
       } catch (err) {
+        if (dispatch) return uncertain();
         const message = err instanceof Error ? err.message : String(err);
-        return { success: false, output: '', error: message };
+        return createToolError(message);
       }
     },
   };

@@ -368,6 +368,10 @@ export function markInterruptedRuns(
   db: AppDatabase = getDatabase(),
 ): InterruptedRunSummary {
   return db.transaction(() => {
+    // A process exit is not evidence that the remote write failed. Keep the
+    // dispatch lock even when ordinary step/run recording had already ended.
+    db.prepare(`UPDATE task_run_steps SET mcp_dispatch_state = 'unknown', error_category = 'outcome_unknown'
+      WHERE mcp_dispatch_state = 'dispatched'`).run();
     const rows = db
       .prepare(
         `SELECT id FROM task_runs
@@ -516,6 +520,67 @@ export function listTaskRunSteps(runId: string, db: AppDatabase = getDatabase())
     .prepare(`${STEP_SELECT} WHERE run_id = ? ORDER BY seq ASC`)
     .all(runId) as unknown as TaskRunStepRow[];
   return rows.map(rowToStep);
+}
+
+export interface McpDispatchBinding {
+  runId: string;
+  callId: string;
+  sessionId: string;
+  toolName: string;
+  key: string;
+}
+
+type McpDispatchRow = Pick<TaskRunStepRow, 'id' | 'mcp_dispatch_key' | 'mcp_dispatch_state'>;
+
+export function getMcpDispatch(stepId: string, db: AppDatabase = getDatabase()): McpDispatchRow | null {
+  return db.prepare('SELECT id, mcp_dispatch_key, mcp_dispatch_state FROM task_run_steps WHERE id = ?')
+    .get(stepId) as McpDispatchRow | undefined ?? null;
+}
+
+/** Atomic, durable claim across runs/sessions; user approval never clears it. */
+export function claimMcpDispatch(
+  input: McpDispatchBinding,
+  db: AppDatabase = getDatabase(),
+): { claimed: true } | { claimed: false; blockingStepId: string } {
+  if (!/^[a-f0-9]{64}$/.test(input.key)) throw new Error('MCP 调用摘要无效');
+  return db.transaction(() => {
+    const stepId = stepRecordId(input.runId, input.callId);
+    const step = getTaskRunStep(stepId, db);
+    const run = getTaskRun(input.runId, db);
+    if (!step || !run || step.runId !== input.runId || step.callId !== input.callId
+        || step.toolName !== input.toolName || step.status !== 'running'
+        || run.sessionId !== input.sessionId || TASK_RUN_TERMINAL_PHASES.has(run.phase)) {
+      throw new Error('MCP 派发缺少可靠的运行步骤绑定，未执行');
+    }
+    const blocked = db.prepare(`SELECT id FROM task_run_steps WHERE mcp_dispatch_key = ?
+      AND mcp_dispatch_state IN ('dispatched', 'unknown') LIMIT 1`).get(input.key);
+    if (blocked) return { claimed: false, blockingStepId: String(blocked.id) };
+    if (getMcpDispatch(stepId, db)?.mcp_dispatch_key) throw new Error('MCP 步骤已派发，不能重复使用调用 ID');
+    db.prepare(`UPDATE task_run_steps SET mcp_dispatch_key = ?, mcp_dispatch_state = 'dispatched'
+      WHERE id = ? AND mcp_dispatch_key IS NULL`).run(input.key, stepId);
+    const stored = getMcpDispatch(stepId, db);
+    if (stored?.mcp_dispatch_key !== input.key || stored.mcp_dispatch_state !== 'dispatched') {
+      throw new Error('MCP 派发记录读回校验失败，未执行');
+    }
+    return { claimed: true };
+  });
+}
+
+/** Unknown is terminal here: a late response cannot silently release the lock. */
+export function finishMcpDispatch(
+  stepId: string,
+  key: string,
+  state: 'completed' | 'unknown',
+  db: AppDatabase = getDatabase(),
+): void {
+  db.transaction(() => {
+    db.prepare(`UPDATE task_run_steps SET mcp_dispatch_state = ?
+      WHERE id = ? AND mcp_dispatch_key = ? AND mcp_dispatch_state = 'dispatched'`).run(state, stepId, key);
+    const stored = getMcpDispatch(stepId, db);
+    if (stored?.mcp_dispatch_key !== key || stored.mcp_dispatch_state !== state) {
+      throw new Error('MCP 执行结果无法可靠收口');
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------

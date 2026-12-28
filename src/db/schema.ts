@@ -1,5 +1,25 @@
 /** 数据库表类型定义（与 migrations 对应，供 M3+ 模块引用） */
 
+export interface OrbitSyncRow {
+  share_id: string;
+  session_id: string;
+  device_id: string;
+  grant_id: string;
+  state: 'active' | 'closing' | 'closed' | 'conflict';
+  cursor: number;
+  last_success: number | null;
+  created_at: number;
+}
+
+export interface OrbitPublicMessageRow {
+  message_id: string;
+  session_id: string;
+  wire_id: string;
+  origin: 'desktop' | 'web';
+  share_id: string | null;
+  revision: number | null;
+}
+
 export interface UserProfileRow {
   key: string;
   value: string;
@@ -248,6 +268,8 @@ export interface TaskRunStepRow {
   idempotent: number;
   started_at: number;
   ended_at: number | null;
+  mcp_dispatch_key: string | null;
+  mcp_dispatch_state: 'dispatched' | 'completed' | 'unknown' | null;
 }
 
 export interface ArtifactRow {

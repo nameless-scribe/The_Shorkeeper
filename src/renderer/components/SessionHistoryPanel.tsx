@@ -80,7 +80,7 @@ export function SessionHistoryPanel({
 
   const handleCleanupEmpty = async () => {
     if (cleaning) return;
-    if (!window.confirm('删除所有没有消息的空会话？当前会话会保留。')) return;
+    if (!window.confirm('删除没有消息的空会话？当前会话、正在运行或仍关联星环的会话会保留。')) return;
     setCleaning(true);
     try {
       const result = await window.shorekeeper.sessions.deleteEmpty();
@@ -101,7 +101,7 @@ export function SessionHistoryPanel({
 
   const handleDelete = async (sessionId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!window.confirm('确定删除此会话？消息将无法恢复。')) return;
+    if (!window.confirm('确定删除本机会话？本机消息将无法恢复，星环副本需在网页单独删除。')) return;
     const result = await window.shorekeeper.sessions.delete(sessionId);
     if (!result.ok) {
       window.alert(result.error ?? '无法删除会话');
