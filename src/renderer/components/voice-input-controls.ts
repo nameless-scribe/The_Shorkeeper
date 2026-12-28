@@ -2,8 +2,8 @@
  * 聊天框语音输入的纯逻辑：按钮状态推导、识别结果并入草稿、是否自动发送。
  * 不碰 React、IPC 与 window。
  *
- * 按 docs/DEVELOPMENT-CONTRACT.md §8：renderer 的 state 逻辑要抽成纯函数单独测，
- * 不要留在 setState 的 updater 里（见 P3 计划 §9.6 的三个 bug）。
+ * 按 README.md#validation-matrix：renderer 的 state 逻辑要抽成纯函数单独测，
+ * 不要在 setState 的 updater 里执行副作用。
  */
 import type { VoiceInputStatus } from '../hooks/useVoiceInput';
 

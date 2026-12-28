@@ -1,263 +1,507 @@
 # The Shorekeeper
 
-本地优先的 Windows 桌面 AI 助理：Electron + React + 流式 Agent、工具调用、记忆 / RAG、MCP / 技能、多窗口与语音交互。
+本地优先的 Windows 桌面 AI 助理。基于 Electron、React 和 TypeScript，提供流式聊天、工具执行、长期记忆、知识库、语音、多窗口，以及可追溯的任务运行记录。
 
-核心能力包括：可追溯长期记忆与 Worldbook、混合 RAG 知识库、目标 / 承诺 / 待办闭环、主动收件箱与定时任务、办公文档读写、录音转写、图片理解、只读 MySQL 查询、博查搜索，以及百炼 CosyVoice TTS / 语音通话。
+**当前版本 1.3.0 · 2026-12-28 复核 · 桌面代码 `66d87ca`**
 
-当前 P0、P1、P3–P8 主体工程均已落地（P2 外部连接器已取消）；真实录音、真实视觉模型、真实业务数据库与长期主动性体验仍按各阶段计划持续验收。2026-09-20 全仓稳定性复审已收口并发写入、缓存失效、启动恢复和停机取消等问题，见 [稳定化计划](docs/STABILITY-PLAN.md#22-2026-09-20-全仓稳定性复审)。
+主体工程已落地，当前重点是 ERP 完整链路、真实输入质量和长期使用验收。代码已实现、自动化通过和真实验收完成分别记录，不能相互替代。本文件统一维护安装、使用、进度、架构和开发约定；旧阶段设计与历史记录可从 Git 历史查询。
 
-ERP 对话报工正在实施：草稿、审批、浏览器提交与回查已有模拟验证，真实账号和真实报工尚未验收，见 [实施计划](docs/ERP-WORK-REPORT-IMPLEMENTATION-PLAN.md)。
+## 导航
 
-> 当前为个人项目。推送 GitHub 前请确认未提交 `.env`、数据库与真实 API Key（见下方「仓库安全」）。
+- [当前进度与下一步](#progress)
+- [工具调用与安全边界修复计划](#repair-plan)
+- [2026-10-10 只读缺陷审查（待跟踪）](docs/DEFECT-REVIEW-2026-10-10.md)
+- [安装与启动](#quick-start)
+- [功能与日常使用](#usage)
+- [模型、语音与知识库配置](#configuration)
+- [ERP 对话报工](#erp)
+- [数据目录、数据库与备份](#database)
+- [架构与源码入口](#architecture)
+- [开发、测试与打包](#development)
+- [真实场景验收](#acceptance)
+- [常见问题](#troubleshooting)
+- [开发契约与验证矩阵](#development-contract)
 
-## 环境要求
+<a id="progress"></a>
 
-- Node.js **20+**
-- pnpm
-- Windows（开发与打包主路径）；生产数据库为 **better-sqlite3**（活动库 `shorekeeper.native.db`）
+## 当前进度与下一步
 
-## 快速开始
+### 已有能力
+
+- **[星环连接](#星环连接)** 支持本机配对、心跳、按授权使用模型，以及用户选定的公开会话接续。桌面报价监控、星环收件箱和跨主机接入仍待实施。
+
+- **基础平台（M1–M7 / S0–S5）**：Agent、记忆、RAG、多窗口、MCP / 技能、工具权限、打包和原生 SQLite 已完成阶段工程。2026-09-20 稳定性复审补强了并发写入、缓存、启动恢复和停机取消。
+- **任务与个人模型（P0 / P1）**：目标、承诺、待办、每日管家、事实冲突裁决、记忆来源及知识新鲜度已实现。
+- **本地主动服务（P3）**：事件账本、采集器、主动收件箱、通知路由、安静时段与频率预算已实现；两周真实使用观察未完成。
+- **语音与文档（P4 / P5）**：TTS、通话、录音转写、会议纪要、聊天框语音输入，以及 PDF / Word / Excel 读写和图表已实现。转写已有合成音频实测，真实录音与硬件体验、P5.4 真实文件验收仍待完成。
+- **意图与追问（P6）**：`ask_user` 提问弹窗、回答账本与中断恢复已实现；真实使用观察持续进行。
+- **业务查询（P7）**：P7.0–P7.5 主体已实现，包括只读 MySQL、字典、查询方案、SQL 校验、结果自检、命名查询、导出与定时重跑；P7.6 真实库 10 题评测与两周观察未完成。
+- **图片理解（P8）**：P8.0–P8.3 已实现，包括图片附件、视觉客户端、`look_at_image`、同图同问缓存及扫描 PDF 衔接；真实模型与照片 / 截图 / 图纸验收未完成。P8.4 专用 OCR 评估为可选项。
+- **ERP 报工**：M0–M3 代码和首轮模拟已有历史通过记录；M4/M5 的自由对话、自动登录、未知结果回查、部分批次接续与运行历史明细已实现首轮，尚未达到最终交付门槛。
+- **执行预算**：单段预算、可靠收尾与显式检查点续跑已实现。默认每段 20 次工作模型请求、120 个工具槽位、15 分钟主动执行时间及 600,000 token 预算；等待回答 / 审批另行计时。符合条件的预算停止任务可在运行详情选择“继续一段”，普通聊天发送“继续”不等于检查点恢复。
+- **已取消（P2）**：邮箱、外部日历、联系人与云盘连接器不在当前范围。
+
+### 后续工作
+
+1. 先按[修复计划](#repair-plan)收口本次审计发现的快捷分流、权限、MCP 与 ERP 路由缺口，再完成 ERP 打包应用内的用户确认→Agent→审批账本→网页提交→回查全链路及真实验收。
+2. 按[真实场景验收](#acceptance)补齐录音、文档、业务查询和图片的真实输入证据。
+3. 完成 P3 / P7 两周观察，记录准确性、打扰程度与可复现失败样例。
+4. 推进 Agent 自动续段、主进程 SQL 语义重试与进展判断、正式 `paused` 状态、分页全量导出。这些仍是开发项，不能描述为已完成。
+
+### 最近验证
+
+**2026-12-28 · 桌面端与星环本机联调**
+
+- 使用现有依赖执行 `pnpm --config.verify-deps-before-run=false run typecheck` 和同前缀的 `test --maxWorkers=4`。236 个文件、1,488 项通过，包括两种 SQLite 适配器的临时库迁移、恢复和去重。S2、S3、P0、技能和 ERP 专项复测均通过，数量已包含在全量测试中。
+- `test:ui:strict` 的三组界面检查和 `test:electron` 的生产构建、运行时、100 次窗口生命周期检查通过。另用生产构建运行技能和 ERP 模拟界面脚本，均通过。
+- 在 Orbit `8b66655` 上用临时 PostgreSQL、隔离 Electron、Chrome 和模拟模型复测。双端脚本的临时副本将设备计数和撤销改为操作新版菜单和确认框。无服务启动、配对、模型授权和取消、离线留言、重连去重、撤权停报、重启保留测试会话均通过。已检查默认主题与晨雾绿 360×520 窗口。
+- 本轮没有连接真实模型账号和 ERP，未验证发行包、云端或 Android 联动。仍需在 Orbit 仓库同步正式测试脚本的控件定位。
+
+### 2026-10-05 历史验证
+
+2026-10-05（B1–B4 修复后）：类型检查通过；全量 Vitest **232 个文件、1454 项通过**；生产构建通过；SQL migration 为 **35 个（0000–0034）**，新增 MCP 派发状态与重复保护索引，临时双适配器升级 / 重开 / 恢复及现有 WAL / 备份测试通过。
+
+本机 `pnpm test` / `pnpm typecheck` 在运行脚本前触发依赖自动安装，因无 TTY 中止；本次直接使用现有安装的等价入口验证，未重装依赖或修改锁文件：
 
 ```powershell
-git clone https://github.com/<你的用户名>/<仓库名>.git
-cd TheShorekeeper   # 或你的仓库目录名
-copy .env.example .env
+node node_modules/typescript/bin/tsc --noEmit
+node node_modules/vitest/vitest.mjs run
+node scripts/copy-vad-assets.mjs
+node node_modules/vite/bin/vite.js build
+```
+
+本轮全量测试已包含 S2/S3/P0、技能、ERP 等专项脚本列出的 Vitest 用例，未额外重复运行相同集合。未运行 Electron / StrictMode / 打包 smoke，也未访问真实 ERP、模型账号或用户数据库；没有修改 renderer 状态或组件。历史上通过的检查不算本次复测通过。9 月 24 日曾出现 Excel 导出并发超时，独立重跑及第二次全量通过；本次通过不代表抖动永久消失。
+
+<a id="repair-plan"></a>
+
+## 工具调用与安全边界修复计划
+
+**2026-10-05 · B1–B4 代码与自动化验证已完成，B5–B6 待实施 / 验收。** 审计确认六项缺口：知识归档误判否定 / 说明请求；定时提醒快捷分流抢占 ERP / 待办及附件内容；权限遇到 confirm 提前返回而漏掉 deny；MCP 内部超时未进入结果未知保护；ERP 全局工具可见但缺少可靠跨轮草稿上下文；新增文档工具遗漏插件映射。此前 Skill 修复仍在，不整体推翻现有路由。
+
+现有基线为 227 个测试文件、1361 项通过；11 个隔离审计探针复现的是错误现状，不能原样当作“修复验收通过”。实施时把它们改为断言正确行为的回归用例，先证明在旧代码失败，再验证修复后通过。
+
+### 批次与退出条件
+
+按下列顺序串行推进；每批只处理一个边界，通过本批与上游回归后再进入下一批。
+
+1. **B0：固定基线与失败用例。** 保存当前差异清单，保留文档整理及其他用户工作；为六类问题补齐最小复现和正常路径对照。模型、MCP、ERP 均用假服务，数据库只用临时库。测试必须验证实际调用对象、次数、审批和状态，不能只匹配回复文案。
+2. **B1：权限汇总。** 遍历全部权限后按 `deny > confirm > allow` 决策；主循环与快捷路径复用同一规则，按次动态契约不得弱化强制确认。覆盖权限顺序排列、拒绝不弹审批且零执行、允许时只确认一次、取消和严格审批失败。额外核对网络策略只由搜索 / 抓取 / 生活插件推导的耦合：不能用全局放开网络补救，也不能让视觉、ERP 等已启用能力意外失效；该设置组合未明确并通过前，本批不能收口。
+3. **B2：快捷意图边界。** 从现有输入链保留可信用户正文，将附件清单 / 正文、引用示例与操作意图区分；文件类型仍可参与技能发现，但不能授权归档或提醒。否定、说明请求、多意图和歧义不直接触发副作用；提醒必须能区分定时任务、用户待办和 ERP。明确归档沿现有权限、运行记录和产物证据链执行。测试正常归档 / 提醒不退化，分析附件仍有格式工具，聊天 / 语音 / 定时入口语义一致。
+4. **B3：MCP 结果不确定性。** 区分本地校验 / 明确未发送失败、只读失败、已派发写入后结果不明；只有最后一类必须进入 `outcome_unknown` 并停止依赖步骤。已有账本保留未知事实，跨运行 / 重启不能自动重放，不能把人工确认当成已核验。覆盖服务端写入后断链、内部 / 外部超时、取消和迟到成功。保留只读刷新和明确未执行后的合法重试；无 annotations 的契约策略单列评估，不能简单把所有 MCP 调用缓存为一次成功。
+5. **B4：插件工具归属。** 为 `gen_chart`、`update_docx_text` 补齐现有插件映射；新增内置工具归属完整性检查，显式保留核心例外，不靠 `gen_` 前缀一刀切。覆盖插件开 / 关、文件只读 / 审批 / 完全三档、技能 requiredTools 诊断和注册表缓存失效，确保“关掉后不可见”且“重新开启后可用”。
+6. **B5：ERP 草稿接续与工具范围。** 先沿现有 Repository 建立有界、只读的草稿回读，再调整工具可见性；复用 `draftId/revision/itemId`、原日期、站点和身份，处理多个候选、过期版本、切话题、跨日和账号切换。先有可用接续路径，再移除 ERP 的无条件核心例外；不改变普通无技能对话的全局兜底规则。禁止因存在草稿就永久吸附后续对话，也不能暗中打开浏览器。语音、定时与检查点分别验证其现有限制；未知或部分提交仅走核验 / 剩余条目重新审批，不能凭新上下文重放旧写入。
+7. **B6：组合验收与交付。** 全量测试、生产构建、受影响专项与真实 Electron 检查通过后再收口；此前任何批次不能单凭本模块测试通过标为整体完成。
+
+### 实施记录
+
+- **B0 持续执行**：保留开始时的差异清单与既有文档清理；B1/B2 新增 62 项测试，B3/B4 再新增 31 项。修改对应产品代码前，已观察到权限、快捷分流、归档绕过授权、取消后迟到审批、歧义删除、MCP 不确定写入和插件遗漏用例失败。ERP 接续探针仍待改为正式回归，不能宣称六类回归均已落地。
+- **B1 已通过自动化**：权限按 `deny > confirm > allow` 汇总；动态高风险动作要求确认，取消后的迟到同意按取消收口；只有主执行链能够处理需要持久化回执的严格审批工具。网络权限增加按工具的限制，视觉 / ERP 开关独立于网页插件；开启任一能力不会连带放行其他网络工具。设置读取不解密 ERP 密码。
+- **B2 已通过自动化**：聊天 IPC 另传原始用户正文；附件仍供模型与技能格式发现使用，但不授权快捷副作用。否定、说明、引用和复合请求交回常规 Agent；ERP / 待办查询不再被提醒快捷入口截走。模糊取消或多个匹配提醒不自动选第一项。归档复用工具契约、文件权限、审批、步骤 / 产物记录和 SHA-256 校验；通过消息 ID 排除含附件的归档触发消息。定时执行走常规 Agent，不嵌套触发这些快捷入口；语音沿用同一权限规则。
+- **B3 已通过自动化**：非只读 MCP 在调用 SDK 前，将服务端 ID、原工具名和规范化参数的摘要绑定到现有运行步骤并持久化；未收口摘要由唯一索引防止并发 / 跨会话重复派发。SDK 内部超时、断链、取消、输出校验失败及可能部分写入的错误返回均进入 `outcome_unknown`，主循环停止后续调用；迟到成功不解除未知状态，重启保留阻断。明确未派发的本地错误可重试，只读调用保持刷新；无 annotations 的工具不缓存全部成功结果，但未知结果同样受保护。未知状态目前没有通用核验解锁入口，不能靠再次同意或换参数绕过。
+- **B4 已通过自动化**：`gen_chart`、`update_docx_text` 归入文档插件，显式声明文件写入工具集合；插件关闭或文件只读时不可见，重新开启后恢复。实际内置注册表测试覆盖设置缓存变化、技能 `requiredTools` 缺失 / 恢复；归属完整性检查要求新增工具有插件映射或明确的核心例外。
+- **B5 待实施**：除有界草稿回读和接续路由外，需要阻止修改旧草稿时静默改绑新 ERP 账号，并保持原连接标识、日期和条目身份一致；这些保护通过前不移除 ERP 核心例外。
+- **验证边界**：类型检查、全量 232 文件 / 1454 项、生产构建与差异检查通过。新用例只用模拟服务和临时数据库 / 文件；真实 Electron 操作、远端服务和打包验收尚未完成。B5 ERP 草稿接续与 B6 组合真实验收仍待完成。
+
+### 防止连带回归的硬门槛
+
+- 每个缺陷至少有“原错误路径”和“原有合法路径”对照；修改范围扩展时先补影响分析和测试，不顺手重写路由、权限或任务系统。
+- 每批代码运行 `pnpm typecheck`、相关 Vitest 和 `git diff --check`；最终运行 `pnpm test`、`pnpm build`、S2/S3/P0、技能与 ERP 相关入口。命令环境受阻须记录替代方式，不能写成原命令已通过。
+- 组合场景必须包含：附件夹带提醒 / 归档语句、ERP 查询被提醒截走、ERP 草稿后切换 Excel 再返回、关闭插件后续聊、拒绝网络同时允许文件审批、MCP 未知结果后继续 / 重启、报工批准前修订及部分提交接续。
+- 改 renderer 状态 / effect / 订阅时运行 `test:ui:strict`；UI 改动在实际 Electron 的默认及非蓝色主题、最小窗口检查正常 / 空 / 错误 / 取消 / 禁用状态。产品模块改动不能只验独立 HTML 报告。
+- 如需 schema 变更，单独拆分有序 migration、schema / Repository / README 同步和临时双 adapter / WAL / 备份验证；不改旧 migration，不清真实库。
+- 新增失败、非预期工具消失 / 外露、重复审批、数据状态不一致或波动用例未解释时，停止推进下一批。不得通过删测试、放宽超时、全局开放权限或吞错消除失败。
+- 每批保留独立可回退的改动清单；回退只撤该批代码，不使用整仓 reset，不覆盖当前未提交工作，不清空运行 / 审批 / ERP 账本，也不把已发生的外部写入当作随代码一起回滚。
+
+当前 B1–B4 达到代码与自动化阶段门槛，不代表整轮修复收口。最终交付分别记录代码完成、自动化通过、Electron 验收与真实业务验收，不用测试代替真实使用观察。
+
+<a id="quick-start"></a>
+
+## 安装与启动
+
+开发主路径为 **Windows + Node.js 20+ + pnpm**。生产数据库使用 `better-sqlite3`，`sql.js` 保留为回滚源和契约测试适配器。
+
+在仓库根目录执行：
+
+```powershell
+Copy-Item .env.example .env
 pnpm install
 pnpm db:init
-pnpm db:seed        # 可选：写入守岸人人设与 Worldbook 种子
+pnpm db:seed   # 可选：写入守岸人人设与 Worldbook 种子
 pnpm dev
 ```
 
-编辑 `.env`，填入 **阿里云百炼** 等配置（详见 [docs/MODELS.md](docs/MODELS.md)）：
+启动前检查 `.env` 的数据路径；`db:init`、`db:seed` 会操作配置的数据库，不是临时测试命令。启动后优先在 **设置 → API 设置** 填写接入地址、模型 ID、协议和 Key，应用内已保存配置优先于 `.env`。所有示例值都需替换为自己的配置。
 
-```env
-OPENAI_API_KEY=sk-你的百炼APIKey
-OPENAI_BASE_URL=https://llm-xxxx.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
-DEFAULT_MODEL=qwen3.6-plus
-INCLUDE_STREAM_USAGE=false
-```
+安装包用户只需运行 `release/` 下的 Windows 安装程序，无需安装 Node.js 或 pnpm。安装包不携带开发机的 `.env`、数据库或工作区，首次启动需自行配置模型。
 
-也可启动后在 **设置 → API 设置** 填写（应用内配置优先于 `.env`）。
+<a id="usage"></a>
 
-若 Electron 下载失败，可设置镜像后重装：
+## 功能与日常使用
 
-```powershell
-$env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
-pnpm rebuild electron
-pnpm dev
-```
+首次使用建议依次配置：**API 设置 → 人设 / 用户信息 → 插件 → 技能 → 外观 → 语音（可选）→ 泰提斯终端 / 数据源（可选）**。
 
-## 仓库安全（推送前必读）
+### 星环连接
 
-| 项 | 说明 |
-|----|------|
-| `.env` | **勿提交**；已在 `.gitignore`。只提交 `.env.example`（占位符） |
-| `*.db` / workspace | 本地会话与知识库数据，已忽略 |
-| `node_modules/`、`dist/`、`release/` | 已忽略 |
-| `public/vad/` | 由 `scripts/copy-vad-assets.mjs` 从依赖同步，勿手改入库 |
-| API Key / 接入点 | 文档与示例一律使用占位符；个人域名与真实 Key 只放本地 `.env` 或应用内设置 |
+「设置 → 星环连接」默认关闭，使用本机 Orbit 设备服务（本轮验证版本 1.0.0-rc.1）。未配对时不会向星环发起网络请求。配对仅共享设备别名「守岸人桌面端」、能力版本 1.0 和连接状态。模型调用和会话接续须分别授权。此入口不接受远程任务。
 
-推送前自检：
+1. 在星环网页的设备管理中创建一次性编号，粘贴到守岸人。管理员令牌只用于星环网页。
+2. 5 分钟内逐位比对两个窗口显示的 8 位核对码，仅在一致时于星环确认。若不一致，请撤销编号。确认后首个心跳生效才显示在线。
+3. 心跳间隔 5 秒，星环在 15 秒未收到有效心跳后显示离线。服务中断时本机其他功能可继续使用。网络恢复或系统唤醒后先校对授权与上报序号，重复投递不延长在线时间。
+4. 断开后停止心跳，本次运行内可手动重连。断开未确认时仍停止上报。取消配对、忘记设备或退出会清除主进程内存中的临时凭据。旧记录需在星环撤销，撤销后原凭据不能继续使用。恢复连接需新编号。
 
-```powershell
-git ls-files | Select-String -Pattern '\.env$|\.db$|credentials|secret'
-```
+默认连接 127.0.0.1 的 8081 端口，必要时两端同步设置 `ORBIT_DEVICES_PORT`，无效端口拒绝连接。使用本机直接 HTTP 请求，配对、心跳、目录和状态查询超时 3 秒，生成请求超时 36 秒，拒绝重定向。设备凭据由主进程生成，仅发送给该本机服务。请只连接自己启动的星环测试服务。
 
-应只看到 `.env.example` 这类安全文件。
+**本机模型。** 在星环设备管理中为本设备选择「允许使用模型」，回到聊天框从「独立配置」切换到「星环 · 模型名」。可用模型及每日剩余次数由星环返回。没有可选模型时，请检查授权和星环的 `ORBIT_MODEL_IDS` 配置。外部付费预算为 0 元，兼容接口密钥仅保留在星环服务进程。
 
-## 打包（Windows）
+- 仅提交本次公开文字，最多 2000 个 UTF-16 代码单元。守岸人沿用本机会话和运行记录，星环模型网关不保存正文。已选定同步的会话另有公开文字副本。托管调用不带历史、附件、人设和记忆，不运行工具或自动朗读。独立配置保持原样，不会在断线、失败或额度耗尽时自动切换。
+- 「停止生成」仅取消当前运行编号，未获回执时可以再次请求取消。取消或失败也占用已受理的次数。回复丢失时仅尝试查询原运行状态，无法从星环重取正文。停止或完成后可切换会话或手动切回独立配置。
 
-```powershell
-pnpm dist
-```
+**会话接续。** 配对后在星环设备管理中点击「允许会话同步」。在守岸人「设置 → 星环连接」选择当前会话，核对将同步的公开文字条数后确认。可从空会话开始。取消预览没有上传。一次只选择一段，切换当前会话不改变原有选择。
 
-安装包输出到 `release/`。首次打包会下载 NSIS 相关工具，耗时较长。
+- 只共享本版明确标记的星环公开问答和「跨端留言」。星环管理员可以在网页「查看会话」读写这份副本。留言每条最多 2000 个 UTF-16 代码单元，收到留言不自动运行模型或工具。独立聊天、旧版未标记记录、附件、记忆和人设不参加同步。
+- 断线期间可用「跨端留言」写入本机，星环网页可向服务端写入。恢复原连接后先确认授权，再按序接收和补发。上传和拉取超时 5 秒。编号冲突时暂停，在「星环连接」核对并重试或停止。退出后临时设备身份清除，新身份不会继承原队列。
+- 「停止同步」先停止发送，离线时显示待确认。服务端确认后副本只读。若配对身份已丢失，请解除本机关联并在星环关闭原设备的同步权限。重新授权后须重新选择，旧队列不会自动上传。
+- 删除本机会话前先停止同步。网页「删除星环副本」只清除星环的文字，保留本机记录。「设为星环私密」永久禁止该会话使用星环同步和星环模型，已有网页副本需单独删除。独立模型配置仍按原有规则工作。
 
-面向用户发布的 Windows 安装包必须通过 `WIN_CSC_LINK`（或 `CSC_LINK`）与对应密码配置代码签名。未配置签名时仍可生成本地测试安装包，但构建会自动禁用在线更新，避免从通用更新源安装未经签名验证的程序。
+实现位于 `src/orbit/`，通过 `electron/ipc/orbit.ts` 的受信 IPC 和 preload 暴露 `orbit.get/pair/pause/resume/forget/models/cancel`。发送沿用 `agent:send` 和运行记录。渲染层获得显示信息、允许列表和回复，不接收设备令牌或网关密钥。重复点击不会替换当前身份。挂起时暂停请求，恢复不重启手动断开的连接。退出清理最多等待 1.5 秒。
 
-**构建顺序：** `pnpm dist` 会先执行 `scripts/copy-vad-assets.mjs`（同步 VAD / ONNX 到 `public/vad/`），再 `vite build` 与 `electron-builder`。**请勿单独运行 `vite build`**，否则安装包内语音通话 VAD 可能无法初始化。开发模式 `pnpm dev` 同样会在启动前同步 VAD。
+在本仓库执行 `pnpm test src/orbit` 和 `pnpm build`。两端构建后，在 Orbit 根目录执行 `node scripts/verify-shorekeeper.mjs ../The_Shorkeeper`，路径按实际仓库位置调整。该脚本以独立用户目录、临时数据库和工作区运行真实 Electron 测试实例。默认使用虚构兼容接口，带 `--real` 时按 Orbit README 启动独立本机模型。本机已验证配对、推理、取消、响应丢失回查、撤权、断网重连、独立重启及原测试数据保留。未验证发行安装包、跨主机连接或真实系统休眠。
 
-**在其他 Windows 电脑使用：** 拷贝 `release/` 下的安装包（`.exe`）安装即可，无需 Node / pnpm。安装包含 better-sqlite3、sql.js 回滚能力与数据库迁移脚本。若目标机没有 `D:` 盘，会自动回退到用户目录下的应用数据文件夹。
+### 聊天、工具与技能
 
-**打包白名单：** 仅 `dist/`、`dist-electron/`、`skills/`、`package.json` 及运行时依赖。**不会**打入开发机 `.env`、源码、`docs/`、本地数据库或 `workspace/`。API Key 需在目标机 **设置 → API 设置** 填写。
+- 工具调用结果、审批、步骤与产物可在 **设置 → 运行记录** 查看；仅在聊天里说“已完成”不算执行证据。
+- 权限拒绝优先于确认；取消后的迟到同意不会恢复执行。视觉、ERP 与网页插件各自授权对应网络工具；显式禁止网络的策略仍会拒绝所有声明网络权限的工具。模型 API、录音转写和数据源连接仍遵守各自既有设置，本次未重构这些连接的授权方式。
+- **设置 → 插件** 控制工具注册，**设置 → 技能** 控制工作流程说明。技能缺少必需工具时会显示诊断，不能只开技能而关闭其依赖插件。
+- 常驻技能每轮注入，按需技能由触发词激活；多个技能的工具白名单取并集。普通 Excel 分析不会自动导入待办，需明确提出“导入待办”“任务表”等意图。
+- 产品内置技能位于 [skills/](skills/)。自定义技能参考邻近 `SKILL.md`，使用标准 frontmatter；专属字段放在 `metadata.shorekeeper`，包括 `displayName`、`version`、`trigger`、`kind`、`matchKeywords`、`priority`、`allowedTools`、`requiredTools` 和 `conflictsWith`。无效元数据不能启用。
+- 技能页“最近运行诊断”显示激活原因、缺失工具、冲突和错误类别；诊断不保存消息正文，重启后清空。
 
-首次打开建议：
+### 文件、文档与知识库
 
-1. **设置 → API 设置** — 模型 API Key 与接入地址
-2. **设置 → 人设** — 核心 System Prompt
-3. **设置 → 外观** — 主题或背景 / 头像
-4. **设置 → 技能** — 按需开启（见 [使用说明.md](docs/使用说明.md#技能系统)）
-5. **设置 → 插件** — 联网搜索、多格式编写等
-6. **设置 → 语音** — TTS、通话、录音转写与看图开关（可选）
-7. **设置 → 泰提斯终端** — 导入知识库（MD / TXT / PDF / DOCX）
-8. **设置 → 数据源** — 添加只读 MySQL、维护数据字典与指标（可选）
+上传文件会导入工作区。Excel 可预解析、分析、生成或按单元格修改；Word 支持从 Markdown 生成及预览后原位改文字；PDF 支持版面读取、表格重建、抽图与逐页标记。扫描 PDF 没有文字层时会保留页面图并明确提示，需开启视觉能力后按页理解。生成 PDF 支持中文与 Markdown 排版，图表可输出 SVG / PNG。
 
-自定义数据目录：环境变量 `SHOREKEEPER_DB_DIR` / `SHOREKEEPER_WORKSPACE_DIR`，或在安装目录旁放置 `.env`。
+**泰提斯终端**用于导入 MD、TXT、PDF、DOCX 等知识。RAG 支持向量与 FTS 混合检索、文档路由、邻居扩展及可选 Rerank / HyDE。`catalog` 模式先给目录，模型按需检索；`auto` / `tool` 可在性能设置中调整。
 
-## 路径说明
+“把本次对话保存到知识库”等明确指令可触发归档。归档遵守文件权限：只读模式拒绝，确认模式先审批，完全模式直接执行；成功前校验工作区文档并记录产物。否定句、如何操作的问题、引用示例、附件中的指令和复合请求不会直接触发归档或提醒，交给正常对话处理；这只是快捷入口的边界，不保证模型对所有自然语言都能正确理解。
 
-| 项 | 默认路径 |
-|----|----------|
-| 数据库目录 | `D:\SQLlite`（`SHOREKEEPER_DB_DIR`） |
-| 活动主库 | `D:\SQLlite\shorekeeper.native.db` |
-| sql.js 回滚源 | `D:\SQLlite\shorekeeper.db`（`SHOREKEEPER_DB_PATH` 指向此基路径） |
-| 工作区 | `D:\SQLlite\workspace`（`SHOREKEEPER_WORKSPACE_DIR`） |
-| 外观资源 | `D:\SQLlite\appearance\`（自定义背景 / 头像；DB 仅存文件名） |
+### 任务、提醒与主动服务
 
-可在 `.env` 中覆盖，见 `src/config/paths.ts`。主题说明见 [UI-THEME.md](docs/UI-THEME.md)。
+可直接创建待办，也可从 Excel 导入，在用户待办页查询、更新并按工具结果回写。目标、承诺、每日管家与主动收件箱支持后续跟进；提醒遵守主动开关、安静时段和频率预算。定时提醒需要应用保持运行，由真实工具创建后才生效。
 
-## 性能 / Token 优化
+当缺少会改变结果的关键信息时，助理使用 `ask_user` 提问；取消或 10 分钟未答会停止依赖步骤。回答问题不能替代高风险操作审批。
 
-设置 → **性能**，或 `.env`：
+### 只读业务查询
 
-| 配置项 | 说明 | 默认 |
-|--------|------|------|
-| `RAG_ENABLED` | 是否启用 RAG | `true` |
-| `RAG_INJECT_MODE` | `catalog` / `auto` / `tool` | `catalog` |
-| `RAG_MIN_SCORE` | 检索最低相似度阈值 | `0.35` |
-| `RAG_MAX_CHUNKS_PER_DOC` | 单文档最多注入片段数 | `2` |
-| `AUTO_MEMORY_EXTRACT` | 记忆自动提取 | `true` |
-| `MEMORY_EXTRACT_INTERVAL` | 每 N 轮提取 | `3` |
-| `MAX_HISTORY_MESSAGES` | 送入模型的最近消息条数 | `20` |
-| `COMPRESS_THRESHOLD` | 长会话压缩阈值 | `30` |
+在 **设置 → 数据源** 添加 MySQL，使用只读账号，测试连接、刷新结构并确认业务字典、时间列、枚举和指标口径。助理以业务语言提出方案，经确认后执行受限查询及结果自检。CSV 位于工作区 `查询/日期/`，可导出 Excel / 图表。
 
-`catalog` 模式下仅注入文档目录，模型按需调用 `search_knowledge`，Token 更省。更多检索优化见 [RAG-OPTIMIZATION.md](docs/RAG-OPTIMIZATION.md)。
+结果可能受行数上限截断；部分结果与未完成核验必须明确标记，导出不会自动补查全部数据。命名查询保存做法而不是固定结果，可用于类似问题或定时重跑。
 
-## 联网搜索
+### 外观与窗口
 
-设置 → **插件** 填写博查 API Key，或 `.env`：
+主题定义位于 [src/config/themes/](src/config/themes/)，支持九套预设、自定义背景和头像。切换主题保留用户上传资源；恢复预设背景需使用对应设置操作。多窗口复用同一 renderer，以 `?panel=` 区分聊天、状态、日程、提醒、Dock 和通话。
 
-```env
-WEB_SEARCH_API_KEY=sk-你的博查Key
-```
+<a id="configuration"></a>
 
-详见 [博查开放平台](https://open.bochaai.com)。
+## 模型、语音与知识库配置
 
-## 项目结构
+配置项与安全占位值以 [.env.example](.env.example) 为准；无需把真实 Key 写入本文。API 设置可保存和切换多套配置。仓库当前对话示例为 `qwen3.6-plus`，实际模型 ID、地址及可用性以配置的服务为准。
 
-```
-TheShorekeeper/
-├── electron/                 # 主进程：IPC、托盘、多窗、调度、更新
-├── src/
-│   ├── agent/                # 编排、工具循环、上下文
-│   ├── affection/            # 好感度
-│   ├── config/               # 路径、性能、插件、人设、外观、主题
-│   ├── datasources/          # MySQL 只读连接、字典、方案编译与查询
-│   ├── documents/            # Markdown / DOCX / PDF / 图表处理
-│   ├── models/               # OpenAI / Anthropic 适配、Embedding
-│   ├── tools/                # 文件、文档、数据、视觉、语音等工具
-│   ├── memory/               # 长期记忆、Worldbook、摘要
-│   ├── proactivity/          # 本地主动事件、路由、投递与收件箱
-│   ├── rag/                  # 导入、分块、混合检索
-│   ├── runtime/              # 启动恢复、停机与电源生命周期
-│   ├── mcp/                  # MCP Client
-│   ├── skills/               # 技能加载与解析
-│   ├── vision/               # 图片预处理、视觉客户端与缓存契约
-│   ├── voice/                # TTS、STT、录音转写与通话会话
-│   ├── db/                   # better-sqlite3 / sql.js adapter、schema、migrations
-│   └── renderer/             # React UI（?panel= 区分窗口）
-├── skills/                   # 内置技能包（打入安装包）
-├── scripts/                  # DB / VAD / 打包辅助脚本
-├── public/                   # 内置立绘等（VAD 构建时同步）
-├── docs/                     # 设计与使用文档
-├── .env.example
-└── package.json
-```
+- **对话**：`OPENAI_API_KEY`、`OPENAI_BASE_URL`、`DEFAULT_MODEL`；协议适配位于 [src/models/](src/models/)。`INCLUDE_STREAM_USAGE=false` 用于兼容不支持 `stream_options` 的服务；显式缓存默认关闭。
+- **Embedding**：`EMBEDDING_API_KEY`、`EMBEDDING_BASE_URL`、`EMBEDDING_MODEL`。对话服务不支持 embeddings 时，在泰提斯终端的向量 API 设置单独配置。更换模型族或向量维度后应重建对应索引，不能混用新旧向量。本地 ONNX 向量也必须与检索索引使用同一模型族。
+- **朗读 / 通话**：在语音设置配置 CosyVoice、可用的复刻 `voice_id` 与 STT。TTS 可复用百炼 Key，也可使用 `VOICE_API_KEY` / `VOICE_TTS_ENDPOINT`；VAD 资源由开发和构建命令自动同步。
+- **录音转写**：腾讯云 ASR 使用独立的 `TENCENT_ASR_SECRET_ID`、`TENCENT_ASR_SECRET_KEY`、`TENCENT_ASR_APP_ID`，也可在语音设置填写。转写有文件哈希幂等与 attempt 账本，已成功音频重复请求不应重复计费。
+- **图片理解**：语音设置中的“允许把图片发送到视觉模型”默认关闭。`VISION_ENABLED`、`VISION_MODEL`、`VISION_BASE_URL`、`VISION_API_KEY`、`VISION_MAX_PIXELS` 可在环境配置；地址与 Key 留空可复用对话配置。当前默认模型为 `qwen3-vl-plus`。图片上传后需提问才识别，同图同问可使用缓存；单次最多 6 张、单 run 最多 10 次请求 / 30 张，供应商截断结果不能作为完整结果缓存。
+- **联网搜索**：在插件设置填写博查 Key，或配置 `WEB_SEARCH_API_KEY`（兼容 `BOCHA_API_KEY`）。
+- **性能与主动服务**：`RAG_ENABLED`、`AUTO_MEMORY_EXTRACT`、`MAX_HISTORY_MESSAGES`、`MEMORY_EXTRACT_INTERVAL`、`COMPRESS_THRESHOLD` 及 `PROACTIVITY_*`；应用内对应设置优先。主动服务的开关和安静时段不因任务复杂而放宽。
 
-### 设置页一览
+<a id="erp"></a>
 
-| 分组 | 页面 | 说明 |
-|------|------|------|
-| 能力 | 插件 / 技能 / MCP | 联网、文档工具、技能、外部 MCP |
-| 人格与记忆 | 人设 / 用户信息 / 记忆 / Worldbook | System Prompt、画像、RAG 调优 |
-| 个性化 | 外观 / 语音 | 主题、壁纸、头像；TTS、通话、转写与看图 |
-| 数据与任务 | 泰提斯终端 / 数据源 / 用户待办 / 定时任务 / 运行记录 | 知识库、只读查询、任务与 Agent 审计 |
-| 系统 | API 设置 / 关于与更新 / 免责声明 | 模型、自动更新、协议 |
+## ERP 对话报工
 
-### 多窗口
+该功能沿用聊天 Agent、产品 Skill、权限预览与运行记录，主进程通过 Playwright 控制独立 Edge 浏览器。设置入口在 **ERP 报工**；凭据只在本机设置填写，系统加密不可用时不保存密码，可人工登录。开启看图权限后可尝试算术验证码，最多三次，失败转人工接管。
 
-同一 Vite 构建，通过 `?panel=` 加载：`chat`（默认）、`status`、`schedule`、`reminder`、`dock`、`call`（语音通话）。
+使用流程：连接并核对本人身份 → 读取真实任务与当天已报工时 → 用自然语言整理或修改草稿 → 检查最终业务预览 → 明确批准 → 网页提交并逐条回查。
 
-## 常用命令
+必须保留的业务边界：
+
+- 首版只新增当前账号的报工，不自动修改 / 删除既有记录或定时提交。工时按整数分钟校验并适配 ERP 精度，本人每天合计最多 480 分钟；模糊时长、任务歧义和多任务工时分配需先澄清。
+- “整理一下”止于草稿。审批绑定草稿版本、账号、站点、日期、参数摘要、预览和当前运行，批准或账本持久化失败时零新增请求。
+- 新增必须通过实际网页表单，写入前持久化发送状态；成功提示或 HTTP 200 不足以证明完成，必须回查新增记录与累计工时。
+- 断网、取消、进程退出后可能已发送的条目标为待核验，先回查，不能因一次没查到就重发。部分批次继续提交前，需为剩余条目和最新基线重新批准，已成功条目不能重复新增。
+- 浏览器使用独立 profile，同一受控浏览器不能并发操作。凭据、token、验证码截图和原始网络记录不进入工具结果或仓库。只读核验不能跨站点复用认证。
+- 服务端没有业务幂等键和原子每日限额时，本地保守核验不等于跨多个客户端的全局恰好一次保证。
+
+已有模拟证据涵盖审批拒绝零写入、网页提交、回查与账本；**打包应用内用户确认与 Agent 全链路、真实账号提交和验证码样本尚未验收**。
+
+<a id="database"></a>
+
+## 数据目录、数据库与备份
+
+默认数据根目录为 `D:\SQLlite`，无该盘时按路径解析逻辑回退到应用数据目录。可配置 `SHOREKEEPER_DB_DIR`、`SHOREKEEPER_DB_PATH`、`SHOREKEEPER_WORKSPACE_DIR`；复制 `.env.example` 后应检查其中显式路径。
+
+- 活动主库：`shorekeeper.native.db`（better-sqlite3）。
+- sql.js 回滚源 / 基础路径：`shorekeeper.db`；不要把它误认为当前活动库。
+- 工作区：`workspace/`，存放附件与生成文件；外观资源在 `appearance/`，数据库仅保存受控资源名。
+- [src/db/schema.ts](src/db/schema.ts)、[src/db/migrations/](src/db/migrations/) 和 [src/db/repositories/](src/db/repositories/) 分别定义 schema、有序迁移和业务数据访问。开发态读取源码 migrations，安装包通过 `extraResources/db-migrations/` 携带。
+- `0000`–`0019` 为基础会话、记忆、RAG 与会话模式；`0020`–`0026` 为记忆候选、运行 / 审批 / 产物、目标 / 承诺、个人事实来源、上下文来源、新鲜度和主动事件；`0027`–`0031` 为转写、用户问题、数据源、检查点与转写 attempt；`0032`–`0033` 为 ERP 账本及严格审批绑定；`0034` 在 `task_run_steps` 增加 `mcp_dispatch_key` / `mcp_dispatch_state` 和未收口摘要唯一索引。新 schema 变更必须新增迁移，不能改写已发布迁移的含义。
+- `0035_orbit_session_sync.sql` 增加 `sessions.orbit_private`、`orbit_sync_sessions` 和 `orbit_public_messages`。共 36 个 SQL 文件（0000–0035）。两种适配器使用同一增量迁移。旧记录不回填公开标记，正文沿用消息表，待发映射与本机消息在同一事务提交，游标与整页接收一起提交。数据库不保存临时设备凭据。
+- 迁移前按现有备份和 WAL 流程保存可恢复副本。用临时库验证从 0034 升级及重开。回退或恢复前先在星环关闭同步，核对已提交的副本和本地待发数。恢复本地备份不会撤销星环写入，勿手工删除队列、修改游标或迁移账本。
+
+预算检查点采用加密快照、7 天到期和事务内单次认领，最多 10 段（含首段）。续跑前检查文件 SHA-256、权限、工具和数据源配置指纹；环境不可信、已有结果未知的副作用或加密不可用时不能恢复。原运行保留未完成状态，不改写为成功。
+
+B1 更新了权限配置指纹：升级前保存的检查点可能因权限环境变化而拒绝恢复，需要重新核对任务，不能绕过该检查继续旧调用。
+
+B3 的 MCP 保护只保存摘要和派发状态，不额外复制参数或密钥。`dispatched` 在启动恢复时转为 `unknown`；两种状态均阻止相同服务端 / 工具 / 规范化参数再次派发，确认成功后才允许后续新调用。它不是业务语义去重或远端 exactly-once 保证：改变参数或删除再新建服务端可能改变摘要，升级前的旧步骤也没有摘要，不能据此推定旧写入可安全重试。通用 MCP 尚无可信核验解锁接口，人工确认和迟到响应均不能解除未知状态。
+
+`0034` 为增量迁移，保留旧运行记录；不得删除列、索引、迁移账本或运行步骤来解除阻断。回退应用代码前必须先核对所有未收口外部写入；旧版本不理解该保护，不能在降级后继续自动派发 MCP 写入。数据库恢复仍使用下述现有备份 / WAL 流程，恢复本地库不会撤销已发生的远端操作。
+
+以下命令操作配置指向的数据；维护真实库前确认路径，恢复或迁移时完全退出应用和 SQLite 工具：
 
 ```powershell
-pnpm dev                      # 开发（Vite + Electron）
-pnpm test                     # Vitest
-pnpm typecheck                # TypeScript
-pnpm build                    # 生产构建（不打安装包）
-pnpm test:p0                  # 任务闭环、工具证据与恢复
-pnpm test:p1                  # 个人模型、记忆来源与新鲜度
-pnpm test:p3                  # 本地主动服务
-pnpm test:p4                  # 录音转写
-pnpm test:p5                  # 办公文档能力
-pnpm test:p6                  # 意图理解与追问
-pnpm test:p7                  # 数据源查询
-pnpm test:p8                  # 图片理解
-pnpm test:ui:strict           # 开发版 React 下跑 UI smoke（查 StrictMode 类问题，见下）
-pnpm test:electron            # Electron 运行时与窗口生命周期 smoke
-pnpm test:settings:scan       # 起真实应用（临时数据目录）逐页点设置页按钮：遮挡、console 错误、异常
-pnpm build:dev-react          # 仅产出开发版 React 的 dist/（供上一条使用）
-pnpm dist                     # Windows 安装包 → release/
-pnpm db:init                  # 初始化 DB + migration
-pnpm db:migrate               # 同 db:init
-pnpm db:seed                  # 人设 / Worldbook 种子
-pnpm db:health                # 只读数据库健康检查
-pnpm db:backup                # 数据库备份、校验与恢复入口
-pnpm db:cleanup-sessions      # 删除空会话
-pnpm db:reset-keep-models     # 重置 DB 但保留模型配置
+pnpm db:native status       # 查看当前引擎与实际库路径
+pnpm db:health              # 只读健康检查
+pnpm db:backup list         # 列出备份
+pnpm db:backup create       # 安全备份并校验
+pnpm db:backup validate -- <备份路径>
 ```
 
-**关于 `pnpm test:ui:strict`：** 其余 `test:*:ui` 都先 `pnpm build`，跑的是 production React，此时 `React.StrictMode` 是空操作——updater 双调用、effect 双挂载这类问题在那里**结构上测不出来**。该入口改用 `NODE_ENV=development` 构建（注意不是 `vite build --mode development`，后者只影响 `.env` 与 `import.meta.env.MODE`，React 仍是生产版），并要求渲染进程 console 零错误零告警。
+恢复入口为 `pnpm db:backup restore -- <备份路径> --yes`，会替换当前库并保留恢复前安全备份。`db:cleanup-sessions` 和 `db:reset-keep-models` 会删除数据，不属于普通验证流程。绝不能直接删除主库、WAL、SHM 或引擎标记“修复”问题；在线复制主库前必须正确处理 WAL/checkpoint。自动化只能使用独立临时库，不触碰真实数据。
 
-它会把 `dist/` 与 `dist-electron/` 换成开发版产物，**打包或发布前请重新执行 `pnpm build`**。
+<a id="architecture"></a>
 
-## 文档
+## 架构与源码入口
 
-| 文档 | 说明 |
-|------|------|
-| [DEVELOPMENT-CONTRACT.md](docs/DEVELOPMENT-CONTRACT.md) | 全仓库开发契约与完成标准 |
-| [使用说明.md](docs/使用说明.md) | 日常配置、技能、插件、工作区与待办 |
-| [DESIGN.md](docs/DESIGN.md) | 当前架构与模块边界 |
-| [DATABASE.md](docs/DATABASE.md) | 数据库、迁移、备份与原生 SQLite |
-| [MODELS.md](docs/MODELS.md) | 对话、Embedding 与视觉模型配置 |
-| [STABILITY-PLAN.md](docs/STABILITY-PLAN.md) | 稳定化阶段、复审方法与最新收口记录 |
-| [DEFECT-REVIEW-2026-10-10.md](docs/DEFECT-REVIEW-2026-10-10.md) | 2026-10-10 只读缺陷审查；条目尚未修复 |
-| [P0-TASK-LOOP.md](docs/P0-TASK-LOOP.md) | P0 任务闭环、运行记录与完成证据 |
-| [P1-PERSONAL-MODEL-PLAN.md](docs/P1-PERSONAL-MODEL-PLAN.md) | P1 可追溯个人模型实施计划与阶段出口 |
-| [P3-LOCAL-PROACTIVITY-PLAN.md](docs/P3-LOCAL-PROACTIVITY-PLAN.md) | P3 本地主动服务实施契约、路由规则与验收记录 |
-| [P4-AUDIO-TRANSCRIPTION-PLAN.md](docs/P4-AUDIO-TRANSCRIPTION-PLAN.md) | P4 录音转写与会议纪要实施计划与实施记录 |
-| [P4-REAL-DEVICE-TEST-CHECKLIST.md](docs/P4-REAL-DEVICE-TEST-CHECKLIST.md) | P4 尚待完成的真实录音、语音输入和会议纪要验收清单 |
-| [P5-DOCUMENT-CAPABILITY-PLAN.md](docs/P5-DOCUMENT-CAPABILITY-PLAN.md) | P5 办公文档读写实施计划与实施记录 |
-| [P6-INTENT-AND-INQUIRY-PLAN.md](docs/P6-INTENT-AND-INQUIRY-PLAN.md) | P6 意图理解与追问（`ask_user`）实施计划与实施记录 |
-| [P7-DATA-SOURCE-QUERY-PLAN.md](docs/P7-DATA-SOURCE-QUERY-PLAN.md) | P7 数据源查询实施计划与实施记录 |
-| [P8-VISION-PLAN.md](docs/P8-VISION-PLAN.md) | P8 图片理解与 OCR 实施记录（P8.0–P8.3 代码完成，待真实验收） |
-| [UI-THEME.md](docs/UI-THEME.md) | 主题与外观 |
-| [RAG-OPTIMIZATION.md](docs/RAG-OPTIMIZATION.md) | 知识库检索优化 |
-| [S2-ACCEPTANCE.md](docs/S2-ACCEPTANCE.md) | Agent 运行时验收集 |
-| [S3-ACCEPTANCE.md](docs/S3-ACCEPTANCE.md) | 工具 / 技能 / 权限验收集 |
-| [S5-ACCEPTANCE.md](docs/S5-ACCEPTANCE.md) | 私人助理验收集 |
-| [RAG-RETRIEVAL-BASELINE.md](docs/RAG-RETRIEVAL-BASELINE.md) | RAG 检索质量基线 |
-| [STABILITY-SOAK-BASELINE.md](docs/STABILITY-SOAK-BASELINE.md) | 长稳、强制中断恢复和运行时取消基线 |
+主进程负责模型、密钥、数据库、文件、调度与高权限操作；renderer 负责展示与输入。完整调用链为 **共享类型 → preload contextBridge → trustedIpcMain 校验 → 领域服务 / Repository**。
 
-## 进度
+```text
+electron/          主进程、受信 IPC、托盘、多窗、ERP 浏览器、生命周期
+src/agent/         编排、工具循环、权限、预算、运行记录与检查点
+src/models/        对话模型协议、流式响应、Embedding
+src/orbit/         星环设备连接、托管模型与会话同步
+src/tools/         内置工具及副作用 / 证据契约
+src/memory/        长期记忆、画像、Worldbook、摘要
+src/rag/           导入、分块、混合检索、新鲜度
+src/proactivity/   本地主动事件、预算、路由与投递
+src/tasks/         任务与每日管家
+src/datasources/   MySQL 只读连接、字典、指标、查询方案与核验
+src/erp/           报工领域契约、读取、提交与核验
+src/documents/     文档处理与图表
+src/voice/         STT、TTS、转写与语音会话
+src/vision/        图片预处理、视觉客户端与缓存
+src/db/            adapter、schema、migration、Repository
+src/runtime/       启动恢复、停机与电源生命周期
+src/renderer/      React 页面、共享组件、主题与窗口面板
+skills/            随安装包分发的产品技能（保留 SKILL.md）
+scripts/           构建、数据库维护、专项测试及实机探针
+docs/              缺陷审查记录、评测 JSON 与历史 HTML 蓝图
+```
 
-- **M1–M7**：已完成（脚手架、Agent、记忆、多窗、RAG、MCP/技能、工具与打包）
-- **稳定化 S0–S5**：已收口（原生 SQLite、Agent 运行时、工具权限、RAG 生命周期、私人助理契约）
-- **2026-09-20 全仓稳定性复审**：已确认缺口均加入回归，覆盖音频并发计费、视觉缓存与截断、文件并发写／取消回滚、查询产物碰撞／部分结果／核验状态、启动恢复、单实例保护、副作用结果未知阻断、一次性任务失败、主动服务停机和消息 IPC 失败
-- **P0**：任务闭环、目标/承诺与每日管家工程已完成；真实使用观察持续进行
-- **P1**：可追溯个人模型、冲突裁决、来源回链与知识新鲜度工程已完成
-- **P2**：外部连接器方向已取消，不接入邮箱、外部日历、联系人或云盘
-- **P3**：纯本地主动服务工程已完成（持久事件账本、本地采集器、主动收件箱、统一路由与频率预算、四个纵向场景、`pnpm test:p3` / `pnpm test:p3:ui`）；收口后又做了一轮复审并修复 8 个问题（过期事件周期性翻转、重开事件不再路由、弹窗预算被显式提醒占用等，见 [P3 计划 §9.6](docs/P3-LOCAL-PROACTIVITY-PLAN.md)）；连续两周真实使用观察尚未开始
-- **P4**：录音转写、会议纪要与聊天框语音输入已完成（`pnpm test:p4`），真实使用观察进行中，见 [P4 计划](docs/P4-AUDIO-TRANSCRIPTION-PLAN.md)
-- **P5**：P5.0–P5.3 已实现并通过自动化回归：PDF 按版面重建表格、抽图与逐页标记，扫描件保留清晰页面图并明确说明没有文字层；`gen_pdf` 支持中文与 Markdown 排版；`gen_docx` 可从 Markdown 生成结构化 Word；`update_docx_text` 可预览后原位修改文字并保留其余部件；`gen_chart` 生成 SVG + PNG 并在聊天中预览。P5.4 真实文件验收尚未完成，见 [P5 计划](docs/P5-DOCUMENT-CAPABILITY-PLAN.md)
-- **P6**：意图理解与追问工程已完成（【证据不足先问】规则、`ask_user` 工具与提问弹窗、`user_questions` 落库与中断恢复、会议纪要 / 每日管家改用弹窗提问，`pnpm test:p6`）；真实使用观察进行中，见 [P6 计划](docs/P6-INTENT-AND-INQUIRY-PLAN.md)
-- **P7**：P7.0–P7.5 主体代码已实现：MySQL 只读连接与设置页、数据字典、查询方案与 SQL 校验执行、结果自检、命名查询学习、Excel / 图表导出和定时重跑。P7.6 真实库 10 题评测与两周使用观察尚未完成，见 [P7 计划](docs/P7-DATA-SOURCE-QUERY-PLAN.md)
-- **P8**：P8.0–P8.3 代码已实现：图片附件、百炼视觉客户端、`look_at_image`、同图同问缓存、设置开关与扫描 PDF 衔接。真实模型探针、照片 / 截图 / 图纸验收尚未完成；P8.4 OCR 专用模型评估为可选项，见 [P8 计划](docs/P8-VISION-PLAN.md)
-- **语音**：TTS 朗读与通话（STT → Agent → CosyVoice）已落地
-- **ERP 报工**：M0–M3 代码和模拟验证已完成首轮；M4/M5 的自由对话、自动登录、结果未知回查、部分批次重新确认接续及运行历史明细已有实现。打包态的审批账本、浏览器提交和回查业务模拟通过；打包应用内的用户确认界面与 Agent 全链路、真实 ERP 仍待验收
+UI 使用 `keeper-*` / `--sk-*` 主题体系及共享 `SettingsPageShell`、`AppBackground`、`PanelTitleBar` 等组件。不得在 renderer 访问 Node、密钥或数据库，也不得另建一套 UI / IPC / 持久化 / 工具系统。
 
-2026-09-24 状态复核：现有 227 个 Vitest 文件均被测试配置收集，未发现空测试或内容相同的测试文件；两份此前未列入索引的实机清单与长稳基线仍承载待验收事项和历史基线，已补入上方索引。类型检查通过；全量测试首次运行 1360/1361 项通过，Excel 导出用例并发超时，单独重跑该文件 7/7 项通过，第二次全量运行 227 个文件、1361 项全部通过。真实设备、真实 ERP 和打包应用内 Agent 全链路仍按对应计划验收。
+<a id="development"></a>
 
-## License
+## 开发、测试与打包
 
-暂未指定开源许可证。仓库若公开，请自行补充 `LICENSE`，并确认立绘等资源具备再分发权利。
+### 常用命令
+
+```powershell
+pnpm dev                   # 同步 VAD 后启动 Vite + Electron
+pnpm typecheck             # TypeScript
+pnpm test                  # 全量 Vitest
+pnpm build                 # 同步 VAD、类型检查、生产构建
+pnpm dist                  # Windows 安装包 → release/
+pnpm test:ui:strict        # 开发版 React 下检查 StrictMode 行为
+pnpm test:electron         # 生产构建、运行时与窗口生命周期 smoke
+pnpm test:settings:scan    # 临时数据目录，真实设置页按钮扫描
+pnpm test:erp              # ERP 领域、工具与临时库测试
+pnpm test:erp:packaged     # 当前打包产物的 ERP 业务模拟
+```
+
+阶段入口有 `test:p0`、`test:p1`、`test:p3` 至 `test:p8`、`test:s2`、`test:s3`、`test:s5`；技能入口有 `test:skills`、`test:skills:acceptance`、`test:skills:failure`、`test:skills:ui`。完整脚本以 [package.json](package.json) 为准。
+
+`test:ui:strict` 使用开发版 React 检查 updater 双调用、effect 双挂载与 cleanup 缺失；普通生产构建不能证明这些行为正确。该命令会替换 `dist/` 和 `dist-electron/`，打包前重新执行 `pnpm build`。
+
+RAG / 长稳复测入口为 `rag:baseline`、`rag:capacity`、`stability:soak`、`stability:runtime-soak`，使用临时数据。历史容量参考为 10,000 chunks 合成向量档，RSS 增量中位数约 48.45 MiB，不是产品硬上限。长稳护栏包括完整性检查成功、崩溃前已提交数据保留、正常关闭后无非空 WAL/SHM、活动句柄无增量和主动 GC 后 RSS 保留增长小于 64 MiB；更换运行环境时先复测趋势，不能直接放宽阈值。
+
+### Windows 打包
+
+使用 `pnpm dist`，不要跳过 VAD 同步而直接调用 `vite build`。`predist` 准备图标等资源，electron-builder 使用白名单打包；开发源码、`.env`、本地数据库、工作区和 `docs/` 不进入安装包。`playwright-core`、原生 SQLite 与 migrations 等运行依赖需随包验证。
+
+面向用户发布需配置 `WIN_CSC_LINK`（或 `CSC_LINK`）及对应密码进行签名；无签名可生成本地测试包，但构建会禁用在线更新。打包检查包括 `test:package-icon`、`test:packaged-native`、`test:nsis-lifecycle` 和 ERP 专项。默认打包 ERP 探针读取 `release/win-unpacked`，并校验主进程文件与当前构建一致。
+
+### 仓库卫生
+
+不要提交 `.env`、密钥、数据库、WAL/SHM、工作区、录音、真实样本、日志、`node_modules/`、`dist/`、`dist-electron/`、`release/` 或 `public/vad/`。模型接入与业务数据仅在本机配置。提交前检查 `git status`、`git diff` 和 `git diff --check`。
+
+2026-10-05 已清理四份旧 `release-erp-smoke*` 隔离打包残留，释放 939,469,396 字节（895.95 MiB），正式 release、依赖和用户数据保留。随后将 `docs/` 的 30 份 Markdown 文档整合到本 README；评测 JSON、历史 HTML、产品技能和项目规则入口保留。
+
+<a id="acceptance"></a>
+
+## 真实场景验收
+
+这些项目尚未全部完成。验收结果应记录日期、构建基线、输入类别、预期 / 实际结果和去敏证据，不上传密钥、私人文件或真实业务数据。
+
+- **ERP**：打包应用中确认 / 拒绝、同草稿修订、0.5 小时、多条合计、8 小时上限、响应丢失、重启、部分完成和剩余条目重新批准；至少 20 张不同验证码样本统计首试、补试与接管；最后核对真实记录。
+- **P3**：连续两周检查收件箱、重复提醒、安静时段、频率预算、任务关闭 / 重开、休眠和停机恢复，记录打扰与遗漏。
+- **P4**：真实录音及多人分离、转写去重与失败重试、聊天语音输入、麦克风权限、扬声器回声 / 打断和会议纪要。合成音频只能证明链路，不能证明真实准确率。
+- **P5**：真实表格 PDF、扫描件、中文长文 PDF、Word 生成 / 原位修改、Excel 导出与图表，逐项打开产物核对排版、数据与未改部分。
+- **P6**：缺少必要信息时先问，取消 / 超时后依赖步骤不执行，回答不被误当作高风险审批。
+- **P7**：保留 [docs/p7-eval/questions.json](docs/p7-eval/questions.json) 中的 10 题，至少 4 题需追问；核对业务口径、时间范围、只读约束、部分结果和自检，再完成两周观察。期望字段可用 `slots`、`rowCountBetween`、`aggregate`、`mustAsk`、`mustNotContain`；现有评测器不自动核对 `slots` 与 `aggregate`，数值正确性仍需人工对照。
+- **P8**：使用自有设备照片、图纸和截图，检查文字抄录、不确定字符、同图同问缓存、重新识别和截断处理。可将样本放在 `docs/p8-samples/`（自行创建目录，图片已被忽略），不要提交。
+
+真实服务探针有 `asr:probe`、`vision:probe`、`p7:probe`、`erp:probe` 和 `test:p7:eval`。运行前检查对应 [scripts/](scripts/) 中的输入与副作用：可能调用真实服务并产生费用。尤其 `test:p7:eval` 会自动批准工具权限、创建 / 删除配置库中的评测会话并可能生成文件，绝不能作为普通只读健康检查运行；优先在应用内逐题确认方案与结果。
+
+<a id="troubleshooting"></a>
+
+## 常见问题
+
+- **Electron 下载失败**：可在当前 PowerShell 会话设置 `$env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"`，再执行 `pnpm rebuild electron`。打包首次下载 NSIS 工具也可能耗时。
+- **模型 401 / 404**：核对 Key、Base URL、协议及 API 模型 ID；不要用界面显示名代替模型 ID。保存的应用配置优先，仅修改 `.env` 可能不会覆盖它。
+- **模型拒绝 `stream_options`**：保持 `INCLUDE_STREAM_USAGE=false`，按接入服务能力配置。
+- **聊天正常但知识库不可用**：核对服务是否支持 embeddings；需要时单独配置向量 API，模型或维度变化后重建索引。
+- **技能没有调用工具**：检查技能开关、触发词、依赖插件、工作区文件路径及技能页诊断。
+- **图片或转写没有结果**：检查图片发送开关、视觉模型与 ASR 独立凭据；分清供应商未开通、配置错误、用户拒绝与文件格式错误，不通过重复调用掩盖失败。
+- **预算停止后如何继续**：仅当运行详情存在有效检查点时使用“继续一段”；检查点过期、已认领、来源变化或结果未知时先核验，不能直接重放副作用。
+- **pnpm 提示无 TTY 并试图重装依赖**：先核对 pnpm 版本、工作区配置与安装状态，不为跑测试直接删除依赖或强制重装。现有安装完整时可使用上方本地 TypeScript / Vitest 入口；这只是验证替代路径，不表示安装环境已修复。
+
+<a id="development-contract"></a>
+
+## 开发契约与验证矩阵
+
+本节是仓库全部改动的强制完成标准，由 [AGENTS.md](AGENTS.md) 与 [.cursor/rules/project-development-contract.mdc](.cursor/rules/project-development-contract.mdc) 引用。原开发契约迁入下方折叠区，安全边界和验收要求继续有效；后续 schema、配置、功能或发布行为变化统一同步本 README。
+
+<a id="validation-matrix"></a>
+
+最低验证：文档 / 注释改动运行 `git diff --check`；代码改动运行类型检查和相关 Vitest；UI 另需生产构建和实际 Electron 检查；renderer 状态 / effect / 订阅另加 StrictMode；数据库使用临时双 adapter 测试；Agent / 工具覆盖允许、拒绝、失败、取消及重复；生命周期 / 打包运行相应 smoke；里程碑收口运行全量测试、构建及专项入口。详细要求如下，未运行的检查必须如实记录。
+
+<details>
+<summary>完整开发契约（强制遵守）</summary>
+
+### The Shorekeeper 开发契约
+
+> 版本：1.0.0
+> 生效日期：2026-09-13
+> 适用范围：本仓库的全部代码、界面、数据库、脚本、配置、测试与文档改动
+> 规则入口：根目录 `AGENTS.md` 与 `.cursor/rules/project-development-contract.mdc`
+
+#### 1. 契约目标
+
+所有改动必须同时守住四件事：**体验一致、数据安全、行为可信、可验证交付**。新功能不能只做到“能运行”；它还必须融入现有产品、遵守进程和数据边界、覆盖失败路径，并留下足够的测试与文档。
+
+本文中：
+
+- **必须**：合入或交付前不可省略；不满足即视为未完成。
+- **应该**：默认遵守；偏离时必须在变更说明中记录理由与替代保障。
+- **可以**：按需求选择，不构成验收门槛。
+
+规则优先级为：安全与用户数据完整性 → 用户明确需求 → 本契约 → 模块专项文档 → 就近代码惯例。安全与数据完整性不得通过例外降级；发现其他冲突时先停止扩大改动，说明冲突并更新约定，不能静默选择一种实现。
+
+#### 2. 通用改动纪律
+
+1. 修改前必须先阅读相邻实现、相关测试和专项文档，优先扩展现有模式，不平行发明第二套架构或组件体系。
+2. 改动必须聚焦需求；不得顺手重写无关模块、格式化整仓或覆盖用户已有改动。
+3. 新功能必须定义成功、空数据、加载、失败、取消/超时、重启恢复和数据兼容行为中与其有关的部分。
+4. Bug 修复必须先解释根因，并新增能复现该根因的回归测试；不能只压制日志或吞掉异常。
+5. 新依赖、公共抽象或跨层协议必须说明现有能力为什么不足。能复用当前依赖和小型本地实现时，不引入新运行时依赖。
+6. 不提交真实密钥、`.env`、数据库、用户工作区、日志、构建产包或生成目录。完成前必须检查 `git status` 和 `git diff`。
+
+#### 3. UI 与交互一致性
+
+##### 3.1 视觉语言
+
+1. 新界面必须以最接近的现有页面为基准；设置功能优先复用 `SettingsPageShell`、`SettingsIntro`、`SettingsSection`、`SettingsPanel`、`SettingsField`、按钮、Badge、Toggle、Segmented 等组件。
+2. 品牌颜色必须使用 `keeper-*` Tailwind token、`--sk-*` CSS 变量或 `.keeper-*` 组件类。禁止硬编码默认主题的蓝色、青色、渐变和阴影；红、琥珀、绿只用于错误、警告、成功等语义状态。
+3. 新组件必须兼容全部主题和自定义壁纸。至少人工检查默认主题和一个非蓝色主题，确保文本、边框、禁用态、焦点态和遮罩对比度可读。
+4. 保持现有形态：Segoe UI、深色毛玻璃、克制的 cyan 强调、`rounded-xl/2xl/3xl` 层级、紧凑字号和间距。除非是全局设计升级，不得单页引入另一套设计语言或 UI 框架。
+5. 图标、头像、背景和动效优先复用现有资产与组件。动效不得阻塞操作，持续动效应克制，并尊重窗口性能。
+
+##### 3.2 交互与窗口
+
+1. 每个异步界面必须有加载、空状态、错误反馈和重复提交保护；危险操作必须清楚说明对象与后果。
+2. 按钮、输入框和可点击卡片必须使用正确语义，具备键盘焦点、禁用态和必要的 `aria-*`；纯装饰元素应对辅助技术隐藏。
+3. 无边框 Electron 窗口中的交互区域必须是 `no-drag`，仅明确的标题栏/拖拽区使用 `drag-region`。
+4. 必须在现有窗口最小尺寸下无关键内容裁切和意外横向滚动；长文本、路径和错误信息必须可换行、截断或滚动查看。
+5. 新窗口或面板必须复用 `AppBackground`、`PanelTitleBar`、窗口管理器、安全导航与销毁安全发送模式，不能自行维护第二套窗口生命周期。
+6. 面向用户的文案保持简洁中文，术语与现有页面一致；错误信息同时回答“发生了什么”和“用户下一步能做什么”。
+
+##### 3.3 UI 验收
+
+UI 改动交付前必须在实际 Electron 页面中预览，而不只看 JSX。检查正常、加载、空、错误、禁用状态，以及默认主题、一个替代主题和相关窗口最小尺寸；在变更说明中记录检查过的页面与状态。
+
+#### 4. 架构与边界
+
+1. 主进程持有 LLM、数据库、文件系统、密钥、调度和高权限能力；renderer 只负责展示和用户输入，不得直接访问 Node API、数据库或密钥。
+2. 跨进程能力必须形成完整链路：共享类型 → preload `contextBridge` → `electron/ipc/*` → 领域服务/Repository。不得用 `any` 绕过边界类型。
+3. 所有高权限 IPC 必须通过 `trustedIpcMain` 注册，并对 `unknown` 输入做运行时校验，包括结构、枚举、数值范围、字符串长度、数组数量和路径范围。
+4. 可复用业务规则放在 `src/` 领域模块，不埋在 React 组件或 IPC handler 中；IPC 负责验证和适配，Repository 负责 SQL，组件负责呈现。
+5. 新能力应保持开发态与打包态路径一致；新增运行时资源时同步 Vite/electron-builder 白名单、asar 配置和打包测试。
+
+#### 5. 数据库与持久化
+
+1. 生产库使用 better-sqlite3，sql.js 是回滚源和契约测试适配器。业务层通过 `src/db/repositories` 访问数据库，不在 renderer、Agent 或 IPC 中散写 SQL。
+2. Schema 变更必须新增按序 migration，并同步 `src/db/schema.ts`、Repository、本 README 的「数据目录、数据库与备份」章节 和双适配器测试；不得修改已经发布 migration 的含义。
+3. Migration 必须可判定、事务化并写入账本；失败或 partial 状态必须阻止在不确定 schema 上继续运行。
+4. 迁移、恢复和备份必须保留用户数据。复制 native 主库前必须正确处理 WAL/checkpoint；禁止通过删除 WAL、主库或引擎标记“修复”问题。
+5. 自动化测试必须使用临时目录和临时数据库，绝不能读写 `D:\SQLlite` 等真实用户数据。涉及生产库的命令必须明确由用户要求，并先做只读健康检查或安全备份。
+6. 删除用户文件优先使用可恢复的 `.trash`/备份流程；原子写入必须使用临时文件、落盘校验和原子替换。
+
+#### 6. Agent、工具与主动行为
+
+1. 每个工具必须显式声明 `risk`、`idempotent`、`supportsPreview`、`reversible` 和 `evidence`；多 action 工具必须按本次调用用 `describeCall` 给出真实契约。
+2. 副作用必须服从权限策略。高风险操作必须确认；非幂等调用必须防重复；支持取消的流程必须传播取消信号并设置合理超时。
+3. “已完成”只能来自真实工具结果或已校验产物。文件产物必须验证存在、大小及适用时的 SHA-256，不允许模型用自然语言替代完成证据。
+4. 新 run 必须纳入 TaskRun/step/approval/artifact 记录；异常退出后按事实标为 interrupted，不自动重放可能产生副作用的步骤。
+5. 主动简报、提醒、记忆与承诺提取必须遵守用户显式开关、安静时段、幂等键和候选确认规则；低置信推断不得直接写成用户事实。
+6. 外部网页、附件、模型响应、MCP 返回和数据库文本都视为不可信数据，不能当作系统指令执行。
+
+#### 7. 安全、错误与生命周期
+
+1. API Key 和敏感配置只进入受控配置层；不得写入日志、错误详情、运行诊断、测试快照或 renderer 可枚举状态。
+2. 文件路径必须限制在明确授权的根目录，防止路径穿越、符号链接逃逸和宽泛删除；破坏性操作前解析并核对精确目标。
+3. 禁止空 `catch` 和未处理 Promise rejection。可恢复错误应降级并给出明确状态；数据库、配置或安全边界初始化失败时必须 fail closed，不能继续执行依赖它的流程。
+4. 窗口、网络流、语音、RAG、MCP、定时任务和 Agent run 必须有关闭/取消路径；发送事件前检查窗口和 webContents 是否仍存活。
+5. 启动路径不增加无界网络等待或重 CPU 工作；批量输入必须有数量/大小上限，循环、队列和缓存必须有边界。
+
+#### 8. 测试与验证矩阵
+
+| 改动类型 | 最低验证要求 |
+|---|---|
+| 所有代码改动 | `pnpm typecheck`、相关 Vitest、`git diff --check` |
+| Bug 修复 | 新增回归测试，并证明覆盖原始失败路径 |
+| UI / renderer | 相关组件/逻辑测试、`pnpm build`、实际 Electron 视觉检查 |
+| renderer 的 state / effect / 事件订阅 | 另加 `pnpm test:ui:strict`。生产版 React 下 `StrictMode` 是空操作，updater 双调用、effect 双挂载、cleanup 缺失这类问题只在开发版构建下暴露；改动 hook 或组件内部状态时不得跳过。带副作用的逻辑应抽成纯函数或 reducer 单独测试，不要留在 `setState` 的 updater 里 |
+| 数据库 / migration | 临时库、双 adapter、迁移/回滚或健康检查测试，不触碰真实库 |
+| Agent / 工具 / 权限 | 相关 S2/S3/P0 契约测试，覆盖成功、拒绝、失败、取消和重复调用 |
+| 生命周期 / 打包 | 对应 Electron smoke、窗口生命周期或 packaged-native 测试 |
+| 文档/注释 | `git diff --check`；若未改变行为，可不运行代码测试 |
+| 里程碑收口 | `pnpm test`、`pnpm build`，再运行该里程碑专项入口 |
+
+测试不得依赖执行顺序、真实网络、真实密钥或开发机持久状态。无法运行某项验证时，交付说明必须写明原因、风险和替代检查，不能把“未运行”写成“通过”。
+
+#### 9. 文档与兼容性
+
+1. 功能行为、状态、命令、配置、IPC、表结构或发布流程变化时，必须同步本 README 的对应章节。
+2. 文档必须区分“计划、已实现、自动化通过、真实验收完成”，不得用设计稿描述尚未存在的行为，也不得保留已完成事项为“未开始”。
+3. 除非需求明确允许破坏性升级，数据库、配置、IPC 和用户数据格式必须向后兼容；弃用应先兼容读取并提供迁移路径。
+4. 新环境变量必须进入 `.env.example`，使用安全占位值，并说明默认值、作用域和失效行为。
+
+#### 10. 完成定义（Definition of Done）
+
+一个改动只有同时满足以下条件才算完成：
+
+- 需求的正常路径和相关失败路径都已实现，没有用占位 UI、静默失败或口头说明代替功能。
+- UI 与现有主题、组件、窗口和交互一致，且完成实际页面检查。
+- 类型、IPC、权限、数据与生命周期边界没有被绕过。
+- 用户数据有兼容、迁移、备份或回滚策略；自动化测试不接触真实数据。
+- 回归测试与最低验证矩阵通过，结果如实记录。
+- 文档和状态说明已经同步，`git diff` 中没有密钥、数据库、构建产物或无关改动。
+
+任何例外都必须在交付说明中列出：违反的条款、原因、风险、临时保障和后续修复项。未经说明的例外不视为完成。
+
+</details>
+
+## 历史记录与许可证
+
+已移除的阶段计划、详细设计和验收基线可用 `git log -- docs/` 查询，在 `a142450` 及更早提交中查看原文件；例如 `git show a142450:docs/DATABASE.md`。历史 HTML 蓝图仅作背景，不代表当前完成状态。
+
+本项目暂未指定开源许可证。公开或分发前需补充许可证，并确认立绘、头像等资源的再分发权利。

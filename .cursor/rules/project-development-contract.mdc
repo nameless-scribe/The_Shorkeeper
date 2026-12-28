@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Project Development Contract
 
-All repository changes must follow `docs/DEVELOPMENT-CONTRACT.md`; read the relevant sections before editing.
+All repository changes must follow the development contract in `README.md#development-contract`; read the relevant sections before editing. The validation matrix is in `README.md#validation-matrix`.
 
 - Reuse nearby architecture and UI primitives. Do not create a parallel component, IPC, persistence, or tool system.
 - New UI must use `keeper-*` theme tokens and existing shared components, work across themes and minimum window sizes, cover loading/empty/error/disabled states, and be checked in Electron.

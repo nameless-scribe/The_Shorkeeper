@@ -1,6 +1,6 @@
 # The Shorekeeper Repository Instructions
 
-All changes in this repository must comply with `docs/DEVELOPMENT-CONTRACT.md`. Read the relevant sections before editing and use it as the definition of done.
+All changes in this repository must comply with the development contract in `README.md#development-contract`. Read the relevant sections before editing and use it as the definition of done.
 
 Non-negotiable rules:
 
@@ -11,6 +11,6 @@ Non-negotiable rules:
 - Tools must declare side effects and obey permission, idempotency, cancellation, recovery, and evidence contracts. Never claim completion without verified results.
 - Bug fixes require a regression test for the original failure path. Do not swallow errors or continue after mandatory initialization fails.
 - Keep changes scoped and preserve unrelated user work. Never commit `.env`, secrets, databases, workspaces, logs, generated assets, or release output.
-- Run the validation matrix in `docs/DEVELOPMENT-CONTRACT.md`; report skipped checks honestly and update affected documentation.
+- Run the validation matrix in `README.md#validation-matrix`; report skipped checks honestly and update affected README sections.
 
 If a requested change conflicts with the contract, stop and explain the conflict instead of silently weakening a safety or consistency guarantee.

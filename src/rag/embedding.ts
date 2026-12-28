@@ -5,7 +5,7 @@ import {
 } from '../models/embedding-config';
 import { awaitWithAbort, createLinkedTimeoutSignal } from '../agent/abort';
 
-/** 本地 ONNX embedding（如 bge-small-zh-v1.5）需与 chunk 向量同一模型族；见 docs/RAG-OPTIMIZATION.md §4.8 */
+/** 本地 ONNX embedding（如 bge-small-zh-v1.5）需与 chunk 向量同一模型族；见 README.md#configuration。 */
 
 export function getEmbeddingModel(): string {
   return getEmbeddingModelName();
