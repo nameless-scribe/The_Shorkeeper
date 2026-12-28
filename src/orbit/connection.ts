@@ -1,10 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
-import type { OrbitSnapshot, OrbitState } from '../shared/orbit';
-import { OrbitHttpError, requestOrbit } from './protocol';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { OrbitCheck, OrbitSnapshot, OrbitState } from '../shared/orbit';
+import type { OrbitIdentity, orbitIdentityStore } from '../config/orbit';
+import { checkCloud, cloudOrigin, localOrigin, OrbitHttpError, requestOrbit } from './protocol';
 
-interface Session {
-  id: string;
-  key: string;
+interface Session extends OrbitIdentity {
   claimed: boolean;
   confirmed: boolean;
 }
@@ -21,8 +20,13 @@ function terminalState(error: unknown): OrbitState | null {
   }
 }
 
-/** One opt-in, process-local identity. No startup I/O or local database dependencies. */
+/** A restored pairing stays paused until the user explicitly reconnects. */
 export class OrbitConnection {
+  private store?: typeof orbitIdentityStore;
+  private remembered = false;
+  private storageError?: OrbitSnapshot['storageError'];
+  private checking?: AbortController;
+  private checked?: { origin: string; expires: number };
   private session: Session | null = null;
   private state: OrbitState = 'off';
   private onlineUntil = 0;
@@ -36,7 +40,59 @@ export class OrbitConnection {
     private readonly send = requestOrbit,
     private readonly onOnline?: () => void,
     private readonly onIdentityCleared?: () => void,
+    private readonly probe = checkCloud,
   ) {}
+
+  restore(store: typeof orbitIdentityStore): void {
+    if (this.store || this.session || this.closing) return;
+    this.store = store;
+    try {
+      const identity = store.load();
+      if (!identity) return;
+      this.session = { ...identity, claimed: true, confirmed: true };
+      this.remembered = true;
+      this.state = 'paused';
+    } catch {
+      this.storageError = 'load';
+    }
+  }
+
+  remember(): OrbitSnapshot {
+    const session = this.session;
+    if (!session?.confirmed || !session.origin.startsWith('https:') || this.remembered
+        || this.snapshot().state !== 'online' || this.closing) return this.snapshot();
+    try {
+      if (!this.store) throw new Error();
+      this.store.save(session);
+      this.remembered = true;
+      this.storageError = undefined;
+    } catch {
+      this.storageError = 'save';
+    }
+    return this.snapshot();
+  }
+
+  async check(input: string): Promise<OrbitCheck> {
+    this.checking?.abort();
+    this.checked = undefined;
+    if (this.session || this.closing) return { ok: false, reason: 'unreachable' };
+    let origin: string;
+    try {
+      origin = cloudOrigin(input);
+    } catch {
+      return { ok: false, reason: 'address' };
+    }
+    const controller = new AbortController();
+    this.checking = controller;
+    try {
+      const version = await this.probe(origin, controller.signal);
+      if (controller.signal.aborted) return { ok: false, reason: 'unreachable' };
+      this.checked = { origin, expires: Date.now() + 300_000 };
+      return { ok: true, origin, version };
+    } catch {
+      return { ok: false, reason: 'unreachable' };
+    }
+  }
 
   snapshot(): OrbitSnapshot {
     const session = this.session;
@@ -44,6 +100,8 @@ export class OrbitConnection {
     const state = this.state === 'online' && (remaining <= 0 || remaining > 15_000) ? 'retrying' : this.state;
     return {
       state,
+      ...(session?.origin.startsWith('https:') && { origin: session.origin, remembered: this.remembered }),
+      ...(this.storageError && { storageError: this.storageError }),
       suffix: session?.id.slice(-8) ?? null,
       confirmed: session?.confirmed ?? false,
       verificationCode: session && state === 'pending'
@@ -61,13 +119,20 @@ export class OrbitConnection {
   deviceAccess() {
     if (!this.session?.confirmed || this.snapshot().state !== 'online' || this.closing) return null;
     this.modelScope ??= new AbortController();
-    return { deviceId: this.session.id, key: this.session.key, signal: this.modelScope.signal };
+    const { id, key, origin, bindingId } = this.session;
+    return { deviceId: id, key, origin, bindingId, signal: this.modelScope.signal };
   }
 
-  pair(id: string): OrbitSnapshot {
-    if (this.closing || this.suspended || this.session) return this.snapshot();
+  pair(id: string, cloud?: string): OrbitSnapshot {
+    if (this.closing || this.suspended || this.session || this.storageError) return this.snapshot();
+    if (cloud !== undefined && (!this.checked || this.checked.origin !== cloud
+        || this.checked.expires <= Date.now())) throw new TypeError('请重新检查星环地址');
+    this.checking?.abort();
+    this.checked = undefined;
+    // A different server can reuse the same device UUID. Never inherit its pending outbox.
     this.session = {
-      id, key: 'dev_' + randomBytes(32).toString('hex'), claimed: false, confirmed: false,
+      id, origin: cloud ?? localOrigin(), bindingId: randomUUID(),
+      key: 'dev_' + randomBytes(32).toString('hex'), claimed: false, confirmed: false,
     };
     this.start();
     return this.snapshot();
@@ -109,6 +174,7 @@ export class OrbitConnection {
 
   async shutdown(): Promise<void> {
     this.closing = true;
+    this.checking?.abort();
     const timeout = setTimeout(() => this.cancel(), 1500);
     try {
       if (this.session?.confirmed && !this.suspended && !this.isPaused()) {
@@ -135,6 +201,15 @@ export class OrbitConnection {
 
   private clear(state: OrbitState): void {
     this.cancel();
+    if (!this.closing || state !== 'off') {
+      try {
+        if (this.remembered || this.storageError) this.store?.remove();
+        this.storageError = undefined;
+      } catch {
+        this.storageError = 'remove';
+      }
+    }
+    this.remembered = false;
     this.session = null;
     this.state = state;
     this.onIdentityCleared?.();
@@ -150,14 +225,14 @@ export class OrbitConnection {
     const controller = new AbortController();
     this.active = controller;
     const { signal } = controller;
-    const { id, key } = session;
+    const { id, key, origin } = session;
     try {
       // Reconcile the committed sequence after each lost response, sleep or reconnect.
       const presence = session.claimed
-        ? await this.send('/' + id + '/status', key, signal)
+        ? await this.send('/' + id + '/status', key, signal, undefined, origin)
         : await this.send('/claim', key, signal, {
           pairingId: id, alias: '守岸人桌面端', capabilityVersion: '1.0',
-        });
+        }, origin);
       if (signal.aborted) return;
       if ((!session.claimed && presence.status !== 'pending')
           || (session.confirmed && presence.status === 'pending')) throw new OrbitHttpError(400);
@@ -167,7 +242,7 @@ export class OrbitConnection {
       } else {
         session.confirmed = true;
         const sequence = presence.sequence + 1;
-        const reply = await this.send('/' + id + '/heartbeat', key, signal, { sequence });
+        const reply = await this.send('/' + id + '/heartbeat', key, signal, { sequence }, origin);
         if (signal.aborted) return;
         if (reply.sequence !== sequence || reply.status !== 'online' || !reply.onlineUntil) {
           throw new OrbitHttpError(400);
@@ -191,17 +266,17 @@ export class OrbitConnection {
     this.timer = setTimeout(() => void this.sync(session), this.state === 'pending' ? 2000 : 5000);
   }
 
-  private async disconnect({ id, key }: Session): Promise<void> {
+  private async disconnect({ id, key, origin }: Session): Promise<void> {
     this.cancel();
     this.state = 'pausing';
     const controller = new AbortController();
     this.active = controller;
     const { signal } = controller;
     try {
-      const current = await this.send('/' + id + '/status', key, signal);
+      const current = await this.send('/' + id + '/status', key, signal, undefined, origin);
       if (signal.aborted) return;
       const sequence = current.sequence + 1;
-      const reply = await this.send('/' + id + '/disconnect', key, signal, { sequence });
+      const reply = await this.send('/' + id + '/disconnect', key, signal, { sequence }, origin);
       if (signal.aborted) return;
       this.state = reply.status === 'offline' && reply.sequence === sequence ? 'paused' : 'unconfirmed';
     } catch (error) {

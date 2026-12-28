@@ -25,7 +25,7 @@ function ready(view: WatchView) {
 }
 async function connected() {
   const controller = new AbortController();
-  const access = { deviceId: randomUUID(), key: 'local-fixture', signal: controller.signal };
+  const access = { deviceId: randomUUID(), bindingId: randomUUID(), origin: 'https://orbit.example', key: 'local-fixture', signal: controller.signal };
   const send = vi.fn<typeof orbitJson>().mockResolvedValue(board);
   const client = new OrbitWatch({ deviceAccess: () => access }, send);
   const view = ready(await client.run({ type: 'refresh' }));
@@ -57,6 +57,7 @@ describe('Orbit price monitor', () => {
       .toEqual({ state: 'offline' });
     expect(off).not.toHaveBeenCalled();
     const { send, access, view, preview } = await connected();
+    expect(send.mock.calls[0][1].origin).toBe(access.origin);
     expect(send.mock.calls[0][6]).toEqual({ deviceId: access.deviceId });
     const snapshot = JSON.stringify(view);
     for (const secret of [access.key, access.deviceId, board.grantId, board.privateField]) {

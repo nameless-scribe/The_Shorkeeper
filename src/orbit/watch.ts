@@ -61,7 +61,7 @@ export class OrbitWatch {
 
   private async call(access: Access, path: string, grantId?: string, body?: Record<string, unknown>) {
     if (access.signal.aborted) throw new Error('连接已断开');
-    const result = await this.send('/monitors' + path, access.key, access.signal, body, 6000, 96 * 1024,
+    const result = await this.send('/monitors' + path, access, access.signal, body, 6000, 96 * 1024,
       { deviceId: access.deviceId, grantId });
     if (access.signal.aborted || this.connection.deviceAccess()?.signal !== access.signal) {
       throw new Error('配对已变更');

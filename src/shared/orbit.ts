@@ -96,8 +96,15 @@ export function isOrbitModel(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(value);
 }
 
+export type OrbitCheck =
+  | { ok: true; origin: string; version: string }
+  | { ok: false; reason: 'address' | 'unreachable' };
+
 /** Only this display projection crosses the preload boundary. */
 export interface OrbitSnapshot {
+  origin?: string;
+  remembered?: boolean;
+  storageError?: 'save' | 'load' | 'remove';
   state: OrbitState;
   suffix: string | null;
   verificationCode: string | null;

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { OrbitCatalog, OrbitSnapshot, SyncAction, SyncStatus, WatchAction, WatchView } from '../src/shared/orbit';
+import type { OrbitCatalog, OrbitCheck, OrbitSnapshot, SyncAction, SyncStatus, WatchAction, WatchView } from '../src/shared/orbit';
 import type {
   AsrSettingsInfo,
   AsrSettingsPatch,
@@ -277,7 +277,9 @@ const shorekeeperApi = {
     models: (): Promise<OrbitCatalog> => ipcRenderer.invoke('orbit:models'),
     cancel: (runId: string): Promise<boolean> => ipcRenderer.invoke('orbit:cancel', runId),
     get: (): Promise<OrbitSnapshot> => ipcRenderer.invoke('orbit:get'),
-    pair: (id: string): Promise<OrbitSnapshot> => ipcRenderer.invoke('orbit:pair', id),
+    check: (input: string): Promise<OrbitCheck> => ipcRenderer.invoke('orbit:check', input),
+    remember: (): Promise<OrbitSnapshot> => ipcRenderer.invoke('orbit:remember'),
+    pair: (id: string, origin?: string): Promise<OrbitSnapshot> => ipcRenderer.invoke('orbit:pair', id, origin),
     pause: (): Promise<OrbitSnapshot> => ipcRenderer.invoke('orbit:pause'),
     resume: (): Promise<OrbitSnapshot> => ipcRenderer.invoke('orbit:resume'),
     forget: (): Promise<OrbitSnapshot> => ipcRenderer.invoke('orbit:forget'),

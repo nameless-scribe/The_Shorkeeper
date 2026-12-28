@@ -15,7 +15,7 @@ const catalog = { models: ['local/a'], dailyLimit: 3, remaining: 2, maxTokens: 2
 function connected() {
   const connection = new OrbitConnection();
   const scope = new AbortController();
-  const access = { deviceId: randomUUID(), key: 'fixture', signal: scope.signal };
+  const access = { deviceId: randomUUID(), bindingId: randomUUID(), origin: 'https://orbit.example', key: 'fixture', signal: scope.signal };
   vi.spyOn(connection, 'modelAccess').mockReturnValue(access);
   return { client: new OrbitModels(connection), access, scope };
 }
@@ -62,6 +62,7 @@ describe('managed Shorekeeper', () => {
     const reply = { requestId, model: 'local/a', ...answer, estimatedCostCny: 0 };
     request.mockResolvedValueOnce({ ...reply, privateField: 'fixture' });
     expect(await client.complete(requestId, 'local/a', 'test')).toEqual(answer);
+    expect(request.mock.calls[0][1].origin).toBe('https://orbit.example');
     expect(request.mock.calls[0][3]).toEqual({
       requestId, agent: 'shorekeeper', deviceId: access.deviceId, mode: 'managed',
       privacy: 'public', model: 'local/a', message: 'test',

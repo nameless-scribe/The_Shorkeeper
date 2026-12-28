@@ -1,3 +1,5 @@
+import { safeStorage } from 'electron';
+import { orbitIdentityStore } from '../../src/config/orbit';
 import { OrbitModels } from '../../src/orbit/models';
 import { OrbitConnection } from '../../src/orbit/connection';
 import { OrbitSync } from '../../src/orbit/sync';
@@ -14,7 +16,22 @@ const watch = new OrbitWatch(orbitConnection);
 export const orbitModels = new OrbitModels(orbitConnection);
 
 export function registerOrbitIpc(): void {
+  const requireKeyring = () => {
+    if (process.platform === 'linux' && ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())) {
+      throw new Error('系统密钥环不可用');
+    }
+  };
+  orbitConnection.restore({
+    ...orbitIdentityStore,
+    save(identity) {
+      requireKeyring();
+      orbitIdentityStore.save(identity);
+    },
+  });
   ipcMain.handle('orbit:get', () => orbitConnection.snapshot());
+  ipcMain.handle('orbit:check', (_event, input: unknown) =>
+    orbitConnection.check(requireString(input, '星环地址', { maxLength: 320 })));
+  ipcMain.handle('orbit:remember', () => orbitConnection.remember());
   ipcMain.handle('orbit:models', () => orbitModels.catalog());
   ipcMain.handle('orbit:watch', (_event, raw: unknown) => watch.run(watchAction(raw)));
   ipcMain.handle('orbit:syncStatus', () => sync.status());
@@ -34,9 +51,10 @@ export function registerOrbitIpc(): void {
     if (!isOrbitPairingId(runId)) throw new TypeError('无效的星环运行编号');
     return orbitModels.cancel(runId);
   });
-  ipcMain.handle('orbit:pair', (_event, id: unknown) => {
+  ipcMain.handle('orbit:pair', (_event, id: unknown, origin: unknown) => {
     if (!isOrbitPairingId(id)) throw new TypeError('无效的星环配对编号');
-    return orbitConnection.pair(id.toLowerCase());
+    return orbitConnection.pair(id.toLowerCase(),
+      origin === undefined ? undefined : requireString(origin, '星环地址', { maxLength: 320 }));
   });
   ipcMain.handle('orbit:pause', () => orbitConnection.pause());
   ipcMain.handle('orbit:resume', () => orbitConnection.resume());

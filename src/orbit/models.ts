@@ -23,7 +23,7 @@ export class OrbitModels {
     if (!access) return { state: this.connection.snapshot().confirmed ? 'offline' : 'off' };
     try {
       const result = await orbitJson('/models?deviceId=' + access.deviceId + '&agent=shorekeeper&mode=managed',
-        access.key, access.signal, undefined, 3000, 8192);
+        access, access.signal, undefined, 3000, 8192);
       const { models, dailyLimit, remaining, maxTokens } = result;
       if (access.signal.aborted || result.externalBudgetCny !== 0 || !Array.isArray(models)
           || models.length > 32 || !models.every(isOrbitModel) || new Set(models).size !== models.length
@@ -41,7 +41,7 @@ export class OrbitModels {
     if (!access) return false;
     try {
       const reply = await orbitJson('/model-runs/' + runId + '/cancel?deviceId=' + access.deviceId,
-        access.key, AbortSignal.timeout(3000), {});
+        access, AbortSignal.timeout(3000), {});
       return reply.requestId === runId && reply.status === 'cancelled';
     } catch {
       // No acknowledgement. Never substitute a local abort for confirmation from the gateway.
@@ -60,7 +60,7 @@ export class OrbitModels {
     const cancel = () => { void this.cancel(runId); };
     signal.addEventListener('abort', cancel, { once: true });
     try {
-      const result = await orbitJson('/model-runs', access.key, signal, {
+      const result = await orbitJson('/model-runs', access, signal, {
         requestId: runId, deviceId: access.deviceId, agent: 'shorekeeper', mode: 'managed',
         privacy: 'public', model, message,
       }, 36_000, 128 * 1024);
@@ -77,12 +77,12 @@ export class OrbitModels {
         if (error.status === 403) throw new Error('星环模型权限不可用，请核对设备和模型授权');
         if (error.status === 409) throw new Error('星环已有任务或请求编号重复，未重复执行');
         if (error.status === 429) throw new Error('星环今日额度已用完');
-        if (error.status === 502 || error.status === 504) throw new Error('星环本机模型未能正常回复，请检查兼容服务');
+        if (error.status === 502 || error.status === 504) throw new Error('星环模型未能正常回复，请检查兼容服务');
       }
       if (!signal.aborted) {
         // A lost response may already have consumed the reservation. Only query the original run.
         const state = await orbitJson('/model-runs/' + runId + '?deviceId=' + access.deviceId,
-          access.key, signal).catch(() => null);
+          access, signal).catch(() => null);
         if (state?.requestId === runId) {
           if (state.status === 'cancelled') return null;
           if (state.status === 'succeeded') throw new Error('星环推理已完成，但回复未送达，未重复提交');

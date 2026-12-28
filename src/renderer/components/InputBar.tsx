@@ -296,7 +296,7 @@ export function InputBar({ disabled, managed, onNote, onSend, onModelChange, dra
           onKeyDown={onKeyDown}
           disabled={disabled}
           rows={1}
-          placeholder={onNote ? '写一条跨端公开留言…' : managed ? '向本机模型发送公开文字…' : '输入消息，Enter 发送；可拖入文本、Word、Excel 等文件…'}
+          placeholder={onNote ? '写一条跨端公开留言…' : managed ? '向星环模型发送公开文字…' : '输入消息，Enter 发送；可拖入文本、Word、Excel 等文件…'}
           className="max-h-28 min-h-[36px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm text-keeper-ice placeholder:text-keeper-ice/35 focus:outline-none disabled:opacity-50"
         />
         <button

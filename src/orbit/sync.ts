@@ -42,7 +42,7 @@ export class OrbitSync {
     const access = this.connection.deviceAccess();
     const state = this.connection.snapshot();
     let link = this.link;
-    if (selected && (state.suffix === null || (access && selected.device_id !== access.deviceId))) {
+    if (selected && (state.suffix === null || (access && selected.device_id !== access.bindingId))) {
       link = 'different';
     } else if (!access) {
       link = 'offline';
@@ -61,7 +61,7 @@ export class OrbitSync {
       if (!access || !this.grant || this.grant.signal !== access.signal || this.link !== 'online') {
         throw new Error('请先在星环授权同步');
       }
-      selectSession(id, access.deviceId, this.grant.grantId, count);
+      selectSession(id, access.bindingId, this.grant.grantId, count);
     } else if (action === 'private') {
       makePrivate(id);
     } else if (action === 'stop') {
@@ -101,7 +101,7 @@ export class OrbitSync {
       this.link = 'error';
       try {
         const active = selection();
-        const same = active && active.device_id === access.deviceId;
+        const same = active && active.device_id === access.bindingId;
         if (error instanceof OrbitHttpError && (error.status === 403 || error.status === 410)) {
           this.grant = undefined;
           this.link = 'denied';
@@ -124,15 +124,15 @@ export class OrbitSync {
   }
 
   private async pass(access: Access, signal: AbortSignal) {
-    const { key, deviceId } = access;
-    const result = await orbitJson('/sync/access?deviceId=' + deviceId, key, signal);
+    const { deviceId } = access;
+    const result = await orbitJson('/sync/access?deviceId=' + deviceId, access, signal);
     if (signal.aborted) return;
     if (!isOrbitPairingId(result.grantId)) throw new SyncConflict();
     const grantId = result.grantId;
     this.grant = { deviceId, grantId, signal: access.signal };
     this.link = 'online';
     const active = selection();
-    if (!active || active.device_id !== deviceId) return;
+    if (!active || active.device_id !== access.bindingId) return;
     const { share_id: sessionId, session_id: localId, cursor } = active;
     if (active.grant_id !== grantId) {
       changeSelection(sessionId, 'closed');
@@ -140,7 +140,7 @@ export class OrbitSync {
     }
     const target = { deviceId, sessionId, grantId };
     if (active.state === 'closing') {
-      const reply = await orbitJson('/sync/stop', key, signal, { ...target, privacy: 'public' });
+      const reply = await orbitJson('/sync/stop', access, signal, { ...target, privacy: 'public' });
       if (reply.id !== sessionId || reply.active !== false) throw new SyncConflict();
       if (!signal.aborted) changeSelection(sessionId, 'closed');
       return;
@@ -149,13 +149,13 @@ export class OrbitSync {
       && selection()?.share_id === sessionId && selection()?.state === 'active' && !isLocalOnly(localId);
     if (!allowed()) return;
     if (active.last_success === null) {
-      const opened = await orbitJson('/sync/open', key, signal, { ...target, privacy: 'public' });
+      const opened = await orbitJson('/sync/open', access, signal, { ...target, privacy: 'public' });
       if (opened.id !== sessionId || opened.active !== true) throw new SyncConflict();
     }
     // Pull first, including after a lost push response. A closed or deleted copy cannot receive queued text.
     const read = async (from: number) => {
       const path = '/sync/changes?sessionId=' + sessionId + '&deviceId=' + deviceId + '&cursor=' + from + '&limit=10';
-      const page = await orbitJson(path, key, signal, undefined, 5000, 1_100_000);
+      const page = await orbitJson(path, access, signal, undefined, 5000, 1_100_000);
       if (!allowed()) return false;
       const changes = parsePage(page, sessionId, from);
       applyPage(sessionId, from, changes);
@@ -164,7 +164,7 @@ export class OrbitSync {
     if (!allowed() || !await read(cursor) || !allowed()) return;
     const messages = pendingPage(sessionId);
     if (!messages.length) return;
-    const receipt = await orbitJson('/sync/push', key, signal, { ...target, messages }, 5000);
+    const receipt = await orbitJson('/sync/push', access, signal, { ...target, messages }, 5000);
     if (!allowed()) return;
     if (receipt.id !== sessionId || receipt.active !== true) throw new SyncConflict();
     await read(selection()!.cursor);
