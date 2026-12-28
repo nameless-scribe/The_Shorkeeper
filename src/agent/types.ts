@@ -95,6 +95,8 @@ export interface PermissionPolicy {
     requireConfirmOnWrite: boolean;
   };
   network: boolean;
+  /** Optional additional restriction; network=false always denies, even listed tools. */
+  networkToolNames?: readonly string[];
   mcp: boolean;
   automation: {
     allowed: boolean;

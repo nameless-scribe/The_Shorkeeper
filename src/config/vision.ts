@@ -44,12 +44,17 @@ export interface VisionSettings {
   maxPixels: number;
 }
 
-export function resolveVisionSettings(): VisionSettings {
+/** Read only the opt-in flag; permission construction must not load credentials. */
+export function isVisionEnabled(): boolean {
   const enabledRaw = fromSetting(VISION_SETTING_KEYS.enabled) || fromEnv('VISION_ENABLED');
+  return ['1', 'true', 'on', 'yes'].includes(enabledRaw.toLowerCase());
+}
+
+export function resolveVisionSettings(): VisionSettings {
   const pixelsRaw = fromSetting(VISION_SETTING_KEYS.maxPixels) || fromEnv('VISION_MAX_PIXELS');
   const pixels = Number(pixelsRaw);
   return {
-    enabled: ['1', 'true', 'on', 'yes'].includes(enabledRaw.toLowerCase()),
+    enabled: isVisionEnabled(),
     model: fromSetting(VISION_SETTING_KEYS.model) || fromEnv('VISION_MODEL') || DEFAULT_VISION_MODEL,
     ownBaseUrl: fromSetting(VISION_SETTING_KEYS.baseUrl) || fromEnv('VISION_BASE_URL'),
     ownApiKey: fromSetting(VISION_SETTING_KEYS.apiKey) || fromEnv('VISION_API_KEY'),

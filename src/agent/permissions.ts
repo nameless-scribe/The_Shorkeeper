@@ -6,7 +6,7 @@ import { isPathWithinWorkspaceRoots } from '../tools/file/workspace-path';
 import { buildPermissionPolicy } from './policy-loader';
 import type { PermissionDecision, PermissionPolicy } from './types';
 import type { ToolDefinition, ToolRiskLevel } from '../tools/types';
-import { requiresMandatoryConfirmation, resolveToolContract } from '../tools/contract';
+import { requiresMandatoryConfirmation, resolveCallContract, resolveToolContract } from '../tools/contract';
 import { isDatabaseReady } from '../db/state';
 import { createApproval, decideApproval, getApproval, getTaskRunStep, stepRecordId } from '../db/repositories/task-runs';
 import type { ApprovalDecider, ToolPreviewInfo } from '../shared/types';
@@ -55,6 +55,7 @@ function checkPolicyPermission(
   policy: PermissionPolicy,
   args?: unknown,
 ): PermissionDecision {
+  let needsConfirmation = false;
   for (const flag of tool.requiresPermission) {
     if (flag === 'filesystem:read') {
       if (extractFilesystemPaths(args).some((filePath) => checkFilesystemRead(filePath, policy) === 'deny')) {
@@ -67,22 +68,23 @@ function checkPolicyPermission(
       if (extractFilesystemPaths(args).some((filePath) => checkFilesystemRead(filePath, policy) === 'deny')) {
         return 'deny';
       }
-      if (policy.filesystem.requireConfirmOnWrite) return 'confirm';
+      if (policy.filesystem.requireConfirmOnWrite) needsConfirmation = true;
     }
 
-    if (flag === 'network' && !policy.network) return 'deny';
+    if (flag === 'network' && (!policy.network
+        || (policy.networkToolNames !== undefined && !policy.networkToolNames.includes(tool.name)))) return 'deny';
     if (flag === 'mcp' && !policy.mcp) return 'deny';
     if (flag === 'automation') {
       if (!policy.automation?.allowed) return 'deny';
-      if (policy.automation.requireConfirm) return 'confirm';
+      if (policy.automation.requireConfirm) needsConfirmation = true;
     }
     if (flag === 'shell') {
       if (!policy.shell?.allowed) return 'deny';
-      if (policy.shell.requireConfirm) return 'confirm';
+      if (policy.shell.requireConfirm) needsConfirmation = true;
     }
   }
 
-  return 'allow';
+  return needsConfirmation ? 'confirm' : 'allow';
 }
 
 /**
@@ -95,7 +97,9 @@ export function checkPermission(
   args?: unknown,
 ): PermissionDecision {
   const decision = checkPolicyPermission(tool, policy, args);
-  if (decision === 'allow' && requiresMandatoryConfirmation(resolveToolContract(tool))) {
+  const contract = resolveCallContract(tool, args);
+  if (decision === 'allow' && (requiresMandatoryConfirmation(resolveToolContract(tool))
+      || requiresMandatoryConfirmation(contract) || contract.requiresPersistentApproval)) {
     return 'confirm';
   }
   return decision;
@@ -131,6 +135,7 @@ function normalizeOutcome(
   raw: boolean | PermissionConfirmOutcome,
   signal?: AbortSignal,
 ): Required<PermissionConfirmOutcome> {
+  if (signal?.aborted) return { approved: false, decidedBy: 'abort' };
   if (typeof raw === 'boolean') {
     return {
       approved: raw,
@@ -178,6 +183,7 @@ async function confirmPermissionInternal(
   context: PermissionConfirmContext | undefined,
   requirePersistent: boolean,
 ): Promise<{ approved: boolean; receipt?: PermissionApprovalReceipt }> {
+  if (signal?.aborted) return { approved: false };
   const argsDigest = digestPermissionArgs(args);
   const previewRevision = context?.preview?.revision ?? null;
   if (requirePersistent) {
@@ -281,11 +287,16 @@ export async function resolveToolPermission(
   signal?: AbortSignal,
   context?: Omit<PermissionConfirmContext, 'risk'>,
 ): Promise<PermissionDecision> {
+  if (signal?.aborted) return 'deny';
   const decision = checkPermission(tool, policy, args);
   if (decision !== 'confirm') return decision;
+  const contract = resolveCallContract(tool, args);
+  // This boolean-only shortcut cannot carry the bound receipt into execution.
+  // Strict tools must use the main loop's recorded authorization/execution path.
+  if (contract.requiresPersistentApproval) throw new Error('需要严格审批的工具必须通过 Agent 执行链运行');
   const approved = await confirmPermission(tool.name, args, signal, {
     ...context,
-    risk: resolveToolContract(tool).risk,
+    risk: contract.risk,
   });
   return approved ? 'allow' : 'deny';
 }

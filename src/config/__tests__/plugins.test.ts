@@ -11,6 +11,18 @@ const base: PluginSettings = {
 };
 
 describe('plugin settings', () => {
+  it.each(['readonly', 'confirm', 'full'] as const)('disables all document tools when the plugin is off in %s mode', (filesystemMode) => {
+    for (const name of ['read_xlsx', 'update_xlsx_cells', 'convert_to_markdown', 'gen_markdown', 'gen_docx', 'update_docx_text', 'gen_xlsx', 'gen_pdf', 'gen_chart']) {
+      expect(isPluginToolEnabled(name, { ...base, docGen: false, filesystemMode }), name).toBe(false);
+    }
+  });
+
+  it.each(['gen_chart', 'update_docx_text'])('respects each filesystem mode for %s', (name) => {
+    expect(isPluginToolEnabled(name, { ...base, filesystemMode: 'readonly' })).toBe(false);
+    expect(isPluginToolEnabled(name, { ...base, filesystemMode: 'confirm' })).toBe(true);
+    expect(isPluginToolEnabled(name, { ...base, filesystemMode: 'full' })).toBe(true);
+  });
+
   it('disables web_search when plugin off', () => {
     expect(isPluginToolEnabled('web_search', { ...base, webSearch: false })).toBe(false);
   });

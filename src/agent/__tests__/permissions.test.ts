@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   checkFilesystemRead,
   checkPermission,
@@ -9,8 +9,10 @@ import {
 import path from 'node:path';
 import os from 'node:os';
 import type { ToolDefinition } from '../../tools/types';
+import type { PermissionFlag, PermissionPolicy } from '../types';
 
 describe('permissions', () => {
+  afterEach(() => setPermissionConfirmer(async () => false));
   const root = path.join(os.tmpdir(), 'sk-perm-workspace');
   const policy = {
     filesystem: { allowedRoots: [root], writeAllowed: true, requireConfirmOnWrite: true },
@@ -19,6 +21,81 @@ describe('permissions', () => {
     automation: { allowed: true, requireConfirm: true },
     shell: { allowed: false, requireConfirm: true },
   };
+
+  const mixedTool: ToolDefinition = {
+    name: 'mixed', description: 'test', category: 'file', parameters: { type: 'object' },
+    requiresPermission: [], execute: async () => ({ success: true, output: 'ok' }),
+  };
+
+  for (const confirmFlag of ['filesystem:write', 'automation', 'shell'] as PermissionFlag[]) {
+    for (const deniedFlag of ['network', 'mcp', 'filesystem:read'] as PermissionFlag[]) {
+      it(`denies ${deniedFlag} before confirming ${confirmFlag}, in either order`, async () => {
+        const confirmer = vi.fn(async () => true);
+        setPermissionConfirmer(confirmer);
+        const deniedPolicy: PermissionPolicy = {
+          ...policy, network: false, mcp: false,
+          shell: { allowed: true, requireConfirm: true },
+        };
+        const args = { path: deniedFlag === 'filesystem:read' ? '../../../outside.txt' : 'note.txt' };
+        for (const flags of [[confirmFlag, deniedFlag], [deniedFlag, confirmFlag]]) {
+          const tool = { ...mixedTool, requiresPermission: flags };
+          expect(checkPermission(tool, deniedPolicy, args)).toBe('deny');
+          expect(await resolveToolPermission(tool, deniedPolicy, args)).toBe('deny');
+        }
+        expect(confirmer).not.toHaveBeenCalled();
+      });
+    }
+  }
+
+  it('asks once when several flags need confirmation and all are allowed', async () => {
+    const confirmer = vi.fn(async () => true);
+    setPermissionConfirmer(confirmer);
+    const tool = { ...mixedTool, requiresPermission: ['filesystem:write', 'automation', 'network'] as PermissionFlag[] };
+    expect(await resolveToolPermission(tool, policy, { path: 'note.txt' })).toBe('allow');
+    expect(confirmer).toHaveBeenCalledOnce();
+  });
+
+  it('confirms a high-risk action of a read-default tool without prompting for its read action', () => {
+    const tool: ToolDefinition = {
+      ...mixedTool,
+      sideEffects: { risk: 'read', idempotent: true, supportsPreview: false, reversible: 'none', evidence: 'output' },
+      describeCall: (args) => (args as { action: string }).action === 'send' ? { risk: 'high' } : {},
+    };
+    expect(checkPermission(tool, policy, { action: 'send' })).toBe('confirm');
+    expect(checkPermission(tool, policy, { action: 'read' })).toBe('allow');
+    expect(checkPermission({ ...tool, requiresPermission: ['network'] }, { ...policy, network: false }, { action: 'send' })).toBe('deny');
+  });
+
+  it('never downgrades mandatory confirmation declared by the tool', () => {
+    const tool: ToolDefinition = {
+      ...mixedTool,
+      sideEffects: { risk: 'high', idempotent: false, supportsPreview: false, reversible: 'none', evidence: 'output' },
+      describeCall: () => ({ risk: 'read' }),
+    };
+    expect(checkPermission(tool, policy, {})).toBe('confirm');
+  });
+
+  it('uses the action risk in shortcut approval and rejects strict tools needing an execution receipt', async () => {
+    const confirmer = vi.fn(async () => true);
+    setPermissionConfirmer(confirmer);
+    const tool: ToolDefinition = { ...mixedTool, describeCall: () => ({ risk: 'high' }) };
+    expect(await resolveToolPermission(tool, policy, {})).toBe('allow');
+    expect(confirmer).toHaveBeenCalledWith('mixed', {}, undefined, expect.objectContaining({ risk: 'high' }));
+    confirmer.mockClear();
+    await expect(resolveToolPermission({ ...tool, describeCall: () => ({ risk: 'high', requiresPersistentApproval: true }) }, policy, {}))
+      .rejects.toThrow('严格审批');
+    expect(confirmer).not.toHaveBeenCalled();
+  });
+
+  it('rejects approval arriving after cancellation and does not prompt for an already cancelled call', async () => {
+    const controller = new AbortController();
+    const confirmer = vi.fn(async () => { controller.abort(); return true; });
+    setPermissionConfirmer(confirmer);
+    const tool = { ...mixedTool, requiresPermission: ['automation'] as PermissionFlag[] };
+    expect(await resolveToolPermission(tool, policy, {}, controller.signal)).toBe('deny');
+    expect(await resolveToolPermission(tool, policy, {}, controller.signal)).toBe('deny');
+    expect(confirmer).toHaveBeenCalledOnce();
+  });
 
   it('allows paths inside workspace', () => {
     expect(checkFilesystemRead('notes/readme.md', policy)).toBe('allow');

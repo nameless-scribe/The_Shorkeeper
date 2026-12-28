@@ -86,6 +86,51 @@ describe('agent loop side-effect contract', () => {
     await fs.rm(workspace, { recursive: true, force: true });
   });
 
+  it('never previews, prompts or executes a write when a later network flag is denied', async () => {
+    const confirmer = vi.fn(async () => true);
+    setPermissionConfirmer(confirmer);
+    const blocked: ToolDefinition = {
+      name: 'blocked_network_write', description: 'test', category: 'file', parameters: { type: 'object' },
+      requiresPermission: ['filesystem:write', 'network'],
+      sideEffects: { ...WORKSPACE_WRITE_CONTRACT, supportsPreview: true, evidence: 'output' },
+      execute: vi.fn(async (_args, ctx) => ({ success: true, output: 'ok', ...(ctx.preview ? {
+        preview: { kind: 'text-diff' as const, target: 'note.txt', summary: 'test', revision: '1' },
+      } : {}) })),
+    };
+    const registry = new ToolRegistry();
+    registry.register(blocked);
+    streamChatMock.mockReturnValueOnce(toolRound([{ id: 'c1', name: blocked.name }]))
+      .mockReturnValueOnce(textRound('权限不足'));
+    const events = await collect(runAgentLoop({
+      sessionId: 's', runId: 'r', messages: [{ role: 'user', content: 'x' }], registry,
+      policy: { ...policy, network: false, filesystem: { allowedRoots: [workspace], writeAllowed: true, requireConfirmOnWrite: true } },
+    }));
+    expect(blocked.execute).not.toHaveBeenCalled();
+    expect(confirmer).not.toHaveBeenCalled();
+    expect(toolEnds(events)[0].result).toMatchObject({ success: false, errorCategory: 'permission_denied' });
+  });
+
+  it('fails closed for an action requiring persistent approval even if its base action is read-only', async () => {
+    const confirmer = vi.fn(async () => true);
+    setPermissionConfirmer(confirmer);
+    const mixed: ToolDefinition = {
+      name: 'mixed_external_tool', description: 'test', category: 'life', parameters: { type: 'object' },
+      requiresPermission: [], sideEffects: READ_ONLY_CONTRACT,
+      describeCall: () => ({ risk: 'high', idempotent: false, requiresPersistentApproval: true }),
+      execute: vi.fn(async () => ({ success: true, output: 'sent' })),
+    };
+    const registry = new ToolRegistry();
+    registry.register(mixed);
+    streamChatMock.mockReturnValueOnce(toolRound([{ id: 'c1', name: mixed.name }]))
+      .mockReturnValueOnce(textRound('停止'));
+    const events = await collect(runAgentLoop({
+      sessionId: 's', runId: 'r', messages: [{ role: 'user', content: 'x' }], registry, policy,
+    }));
+    expect(mixed.execute).not.toHaveBeenCalled();
+    expect(confirmer).not.toHaveBeenCalled();
+    expect(toolEnds(events)[0].result.success).toBe(false);
+  });
+
   it('merges a repeated non-idempotent call with identical arguments instead of re-executing it', async () => {
     let counter = 0;
     const appendTool: ToolDefinition = {

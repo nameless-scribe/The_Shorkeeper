@@ -83,6 +83,13 @@ describe('permission approvals', () => {
     expect(listApprovals({ runId: 'run-1' })[0]).toMatchObject({ status: 'denied', decidedBy: 'error' });
   });
 
+  it('records a late positive response after abort as cancelled, never approved', async () => {
+    const controller = new AbortController();
+    setPermissionConfirmer(async () => { controller.abort(); return { approved: true, decidedBy: 'user' }; });
+    expect(await confirmPermission('gen_pdf', {}, controller.signal, { runId: 'run-1' })).toBe(false);
+    expect(listApprovals({ runId: 'run-1' })[0]).toMatchObject({ status: 'cancelled', decidedBy: 'abort' });
+  });
+
   it('still confirms when the database is not ready, without recording', async () => {
     state.ready = false;
     setPermissionConfirmer(async () => true);

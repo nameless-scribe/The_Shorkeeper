@@ -29,6 +29,11 @@ function parseEnabled(value: string): boolean {
   return ['1', 'true', 'on', 'yes'].includes(value.toLowerCase());
 }
 
+/** Read the capability switch without decrypting the ERP password. */
+export function isErpEnabled(): boolean {
+  return parseEnabled(setting(ERP_SETTING_KEYS.enabled));
+}
+
 function parseChannel(value: string): ErpBrowserChannel {
   return value === 'chrome' ? 'chrome' : DEFAULT_CHANNEL;
 }
@@ -49,7 +54,7 @@ function storedPassword(): string {
 export function resolveErpSettings(): ErpRuntimeSettings {
   const rawOrigin = setting(ERP_SETTING_KEYS.origin);
   return {
-    enabled: parseEnabled(setting(ERP_SETTING_KEYS.enabled)),
+    enabled: isErpEnabled(),
     origin: rawOrigin ? normalizeErpOrigin(rawOrigin) : '',
     apiPrefix: normalizeErpApiPrefix(setting(ERP_SETTING_KEYS.apiPrefix) || DEFAULT_API_PREFIX),
     browserChannel: parseChannel(setting(ERP_SETTING_KEYS.browserChannel)),
