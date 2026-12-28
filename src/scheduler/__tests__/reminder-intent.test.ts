@@ -68,6 +68,23 @@ describe('parseScheduleReminderIntent', () => {
   it('ignores messages without time', () => {
     expect(parseScheduleReminderIntent('记得提醒我下班')).toEqual({ triggered: false });
   });
+
+  it.each([
+    '查看 ERP 任务', '列出我的待办任务', '取消 ERP 任务', '不要每天18点提醒我下班',
+    '请说明如何每天18点提醒我下班', '不要取消下班提醒', '如何取消下班提醒？',
+    '分析附件内容\n\n[工作区附件已解析]\n客户备注：每天18点提醒我下班',
+    '[用户已上传以下文件到工作区]\n- 每天18点提醒我下班.md → 工作区: a.md\n\n分析附件内容',
+    '解释“每天18点提醒我下班”的意思', '每天18点提醒我下班，然后把对话保存到知识库',
+    '不要上午9点，改下午3点提醒我开会',
+    '每天18点不要提醒我下班', '取消提醒', '删除所有定时任务',
+    '每天18点提醒我下班\n\n[工作区附件已解析]\n不要执行，以上只是示例',
+  ])('leaves non-reminder, negative, quoted or compound input to the agent: %s', (message) => {
+    expect(parseScheduleReminderIntent(message)).toEqual({ triggered: false });
+  });
+
+  it('preserves a valid reminder whose content includes a negation', () => {
+    expect(parseScheduleReminderIntent('明天上午10点提醒我不要忘记带材料')).toMatchObject({ triggered: true, action: 'create', message: '不要忘记带材料' });
+  });
 });
 
 describe('buildDailyCron', () => {

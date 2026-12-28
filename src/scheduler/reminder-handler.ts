@@ -61,15 +61,17 @@ export async function executeScheduleReminderIntent(
 
   if (intent.action === 'delete') {
     const tasks = listScheduledTasks();
-    const target = tasks.find(
+    const matches = tasks.filter(
       (task) =>
         task.name.includes(intent.nameHint) ||
         task.actionPayload.includes(intent.nameHint),
     );
 
-    if (!target) {
+    if (!matches.length) {
       return `未找到名称或内容包含「${intent.nameHint}」的定时任务。可先让我列出当前任务。`;
     }
+    if (matches.length > 1) return `找到多个包含「${intent.nameHint}」的定时任务，请提供更具体的名称后再删除。`;
+    const target = matches[0];
 
     const args = { id: target.id };
     const permission = await resolveToolPermission(

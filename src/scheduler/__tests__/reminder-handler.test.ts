@@ -82,6 +82,17 @@ describe('schedule reminder permission boundary', () => {
     expect(deleteExecuteMock).not.toHaveBeenCalled();
   });
 
+  it('does not choose the first of several reminders matching the same hint', async () => {
+    listScheduledTasksMock.mockReturnValue([
+      { id: 'task-1', name: '工作日下班提醒', actionPayload: '下班' },
+      { id: 'task-2', name: '周末下班提醒', actionPayload: '下班' },
+    ]);
+    const reply = await executeScheduleReminderIntent({ triggered: true, action: 'delete', nameHint: '下班' });
+    expect(reply).toContain('多个');
+    expect(resolvePermissionMock).not.toHaveBeenCalled();
+    expect(deleteExecuteMock).not.toHaveBeenCalled();
+  });
+
   it('reports run context to the permission layer and the tool execution to the recorder hooks', async () => {
     const started: string[] = [];
     const finished: Array<[string, boolean]> = [];

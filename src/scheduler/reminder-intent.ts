@@ -1,3 +1,5 @@
+import { getUserIntentText, isAmbiguousShortcut } from '../agent/user-intent';
+
 export type ScheduleReminderIntent =
   | { triggered: false }
   | { triggered: true; action: 'create'; scheduleKind: 'recurring' | 'once'; cron?: string; runAt?: number; name: string; message: string }
@@ -7,8 +9,8 @@ export type ScheduleReminderIntent =
 const REMINDER_VERB = /(?:提醒|叫我|通知|闹钟|到点(?:提醒|通知|叫)?)/;
 const RECURRING_HINT = /(?:每天|每日|天天|每个工作日|工作日)/;
 const QUESTION_HINT = /(?:怎么|如何|什么是|能不能|可以吗|为什么|有没有|是否)/;
-const LIST_HINT = /(?:列出|查看|有哪些|看看).{0,8}(?:定时|提醒|任务)|(?:定时|提醒|任务).{0,8}(?:列表|清单)/;
-const DELETE_HINT = /(?:取消|删除|关掉|停止|移除).{0,12}(?:提醒|定时|任务)/;
+const LIST_HINT = /^(?:(?:请|帮我)\s*)?(?:(?:列出|查看|有哪些|看看)(?:我的|当前|所有|一下|的|\s)*(?:定时任务|定时提醒|提醒|闹钟)|(?:我的|当前|所有)?(?:定时任务|定时提醒|提醒|闹钟)(?:列表|清单))[。？?！!]*$/;
+const DELETE_HINT = /^(?:(?:请|帮我)\s*)?(?:取消|删除|关掉|停止|移除).{0,12}(?:提醒|定时任务|闹钟)[。！!]*$/;
 
 const CN_DIGITS: Record<string, number> = {
   零: 0,
@@ -139,22 +141,28 @@ function extractDeleteNameHint(text: string): string {
 
 /** 检测用户是否明确要求创建/管理应用内定时提醒（不依赖 LLM tool call） */
 export function parseScheduleReminderIntent(message: string): ScheduleReminderIntent {
-  const trimmed = message.trim();
-  if (!trimmed) return { triggered: false };
+  const trimmed = getUserIntentText(message);
+  if (!trimmed || isAmbiguousShortcut(trimmed)) return { triggered: false };
 
   if (LIST_HINT.test(trimmed)) {
     return { triggered: true, action: 'list' };
   }
 
   if (DELETE_HINT.test(trimmed)) {
-    return { triggered: true, action: 'delete', nameHint: extractDeleteNameHint(trimmed) };
+    const nameHint = extractDeleteNameHint(trimmed);
+    if (/^(?:提醒|定时|任务|闹钟|所有|全部|我的|当前)$/.test(nameHint)) return { triggered: false };
+    return { triggered: true, action: 'delete', nameHint };
   }
 
   if (!REMINDER_VERB.test(trimmed)) {
     return { triggered: false };
   }
 
-  if (QUESTION_HINT.test(trimmed) && !/(?:帮我|给我|请|设置|创建|添加)/.test(trimmed)) {
+  const beforeAction = trimmed.slice(0, trimmed.search(REMINDER_VERB));
+  if (/(?:不要|别|不用|无需|不必|不想|不能|不再|禁止)/.test(beforeAction)) return { triggered: false };
+
+  if (QUESTION_HINT.test(trimmed) || /[?？]/.test(trimmed)
+      || !/^(?:(?:请|帮我|给我|设置|创建|添加)(?:一个)?\s*)*(?:每天|每日|天天|每个工作日|工作日|明天|后天|今天|今晚|明早|上午|下午|早上|晚上|傍晚|凌晨|[零一二两三四五六七八九十\d])/.test(trimmed)) {
     return { triggered: false };
   }
 

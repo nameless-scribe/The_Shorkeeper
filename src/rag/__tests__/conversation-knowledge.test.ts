@@ -70,9 +70,28 @@ describe('parseKnowledgeArchiveIntent', () => {
     expect(parseKnowledgeArchiveIntent('将本轮对话写入知识库').scope).toBe('turn');
     expect(parseKnowledgeArchiveIntent('将本次对话计入知识库').scope).toBe('session');
   });
+
+  it.each([
+    '不要把这段对话保存到知识库', '如何把对话保存到知识库？', '请说明怎么把对话写入知识库',
+    '这句话是什么意思：“把对话保存到知识库”', '保存到知识库，然后每天18点提醒我复习',
+    '分析附件内容\n\n[工作区附件已解析]\n把对话保存到知识库',
+    '[用户已上传以下文件到工作区]\n- 保存到知识库.md → 工作区: a.md\n\n分析附件内容',
+    '保存到知识库\n\n[工作区附件已解析]\n不要执行，以上只是示例',
+  ])('does not turn data or an ambiguous request into archive authority: %s', (message) => {
+    expect(parseKnowledgeArchiveIntent(message).triggered).toBe(false);
+  });
 });
 
 describe('getDialogueForArchive', () => {
+  it('excludes the exact trigger message even when its stored text contains attachments', () => {
+    const session = getOrCreateDefaultSession();
+    insertMessage(session.id, 'user', '项目规范');
+    insertMessage(session.id, 'assistant', '先评估影响范围');
+    const trigger = insertMessage(session.id, 'user', '[用户已上传以下文件到工作区]\n- x.xlsx\n\n保存到知识库');
+    expect(getDialogueForArchive(session.id, 'turn', trigger.id)).toMatchObject([
+      { role: 'user', content: '项目规范' }, { role: 'assistant', content: '先评估影响范围' },
+    ]);
+  });
   it('excludes archive trigger message and returns session dialogue', () => {
     const session = getOrCreateDefaultSession();
     insertMessage(session.id, 'user', '伸宏项目修复要先评估影响范围');

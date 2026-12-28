@@ -7,6 +7,7 @@ import { getDocument, loadAllChunkEmbeddings } from './documents';
 import { importTextAsKnowledge } from './text-import';
 import type { DocumentInfo } from './documents';
 import { cosineSimilarity } from './vector';
+import { getUserIntentText, isAmbiguousShortcut } from '../agent/user-intent';
 
 export type KnowledgeArchiveScope = 'session' | 'turn';
 
@@ -17,16 +18,19 @@ export interface KnowledgeArchiveIntent {
 
 const ARCHIVE_VERB = /(?:计入|保存|写入|加入|归档|存到|存进|添加到)/;
 const KNOWLEDGE_TARGET = /知识库/;
-const QUESTION_HINT = /(?:什么是|是什么|怎么用|如何使用|如何|介绍|说明)/;
 
 /** 检测用户是否明确要求将对话写入 RAG 知识库 */
 export function parseKnowledgeArchiveIntent(message: string): KnowledgeArchiveIntent {
-  const trimmed = message.trim();
+  const trimmed = getUserIntentText(message);
   if (!trimmed || !KNOWLEDGE_TARGET.test(trimmed) || !ARCHIVE_VERB.test(trimmed)) {
     return { triggered: false, scope: 'session' };
   }
 
-  if (QUESTION_HINT.test(trimmed) && !/(?:计入|保存|写入|加入|归档)/.test(trimmed)) {
+  const command = trimmed.replace(/^(?:(?:请|麻烦|帮我|给我)\s*)+/, '');
+  if (isAmbiguousShortcut(trimmed) || /[?？]/.test(trimmed)
+      || !/^(?:把|将|计入|保存|写入|加入|归档|存到|存进|添加到)/.test(command)
+      || !/知识库[。！!]*$/.test(command)
+      || /(?:不要|不必|不用|无需|不能|别).*(?:保存|写入|归档|加入|计入)/.test(command)) {
     return { triggered: false, scope: 'session' };
   }
 
@@ -62,14 +66,15 @@ function getLatestCompletedTurn(
 export function getDialogueForArchive(
   sessionId: string,
   scope: KnowledgeArchiveScope,
+  excludeMessageId?: string,
 ): Array<{ role: string; content: string }> {
   const all = listMessages(sessionId).filter(
-    (m) => m.role === 'user' || m.role === 'assistant',
+    (m) => (m.role === 'user' || m.role === 'assistant') && m.id !== excludeMessageId,
   );
 
   let rows = all;
   const last = all.at(-1);
-  if (last?.role === 'user' && parseKnowledgeArchiveIntent(last.content).triggered) {
+  if (!excludeMessageId && last?.role === 'user' && parseKnowledgeArchiveIntent(last.content).triggered) {
     rows = all.slice(0, -1);
   }
 
@@ -166,13 +171,14 @@ export async function archiveConversationToKnowledge(
   sessionId: string,
   scope: KnowledgeArchiveScope = 'session',
   signal?: AbortSignal,
+  options?: { excludeMessageId?: string },
 ): Promise<ArchiveConversationResult> {
   const config = getModelRuntimeConfigSafe();
   if (!config) {
     throw new Error('未配置 LLM API，无法提炼对话内容');
   }
 
-  const dialogueRows = getDialogueForArchive(sessionId, scope);
+  const dialogueRows = getDialogueForArchive(sessionId, scope, options?.excludeMessageId);
   if (!dialogueRows.length) {
     throw new Error(
       scope === 'turn'
