@@ -173,8 +173,9 @@ for (const adapter of adapters) {
     it('stores only enumerated feedback and prunes handled events with their ledgers', async () => {
       const database = await open();
       const event = upsertProactiveEvent(projected(), database).event;
-      recordFeedback({ eventId: event.id, action: 'opened' }, database);
-      recordFeedback({ eventId: event.id, action: 'dismissed', reasonCode: 'too_noisy' }, database);
+      // The list is ordered by timestamp. Two adjacent writes can share a system clock tick.
+      recordFeedback({ eventId: event.id, action: 'opened', at: now }, database);
+      recordFeedback({ eventId: event.id, action: 'dismissed', reasonCode: 'too_noisy', at: now + 1 }, database);
       expect(() => recordFeedback({ eventId: event.id, action: 'liked' as never }, database)).toThrow();
       expect(() => recordFeedback({ eventId: event.id, action: 'dismissed', reasonCode: '自由文本' as never }, database)).toThrow();
       expect(listFeedbackForEvent(event.id, database).map((item) => item.action)).toEqual(['opened', 'dismissed']);
