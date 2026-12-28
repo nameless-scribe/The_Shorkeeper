@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from 'dotenv';
@@ -89,6 +90,21 @@ import { bindPowerLifecycle } from '../src/runtime/power-lifecycle';
 import { installSingleInstanceGuard } from '../src/runtime/single-instance';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Set Chromium paths before requesting the single-instance lock. A test profile takes precedence.
+const devRoot = !app.isPackaged && (app.commandLine.getSwitchValue('user-data-dir')
+  || process.env.SHOREKEEPER_DEV_ROOT?.trim());
+if (devRoot && path.isAbsolute(devRoot)) {
+  for (const name of ['userData', 'sessionData', 'crashDumps', 'logs'] as const) {
+    const dir = name === 'userData' ? devRoot : path.join(devRoot, name);
+    mkdirSync(dir, { recursive: true });
+    app.setPath(name, dir);
+  }
+  app.commandLine.appendSwitch('disk-cache-dir', path.join(devRoot, 'cache'));
+  process.env.SHOREKEEPER_DB_DIR ??= path.join(devRoot, 'data');
+  process.env.SHOREKEEPER_DB_PATH ??= path.join(process.env.SHOREKEEPER_DB_DIR, 'shorekeeper.db');
+  process.env.SHOREKEEPER_WORKSPACE_DIR ??= path.join(devRoot, 'workspace');
+}
 
 function loadEnvFiles(): void {
   const candidates = [

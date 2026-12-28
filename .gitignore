@@ -14,6 +14,9 @@ build/icon.ico
 .env.local
 .env.*.local
 
+# 仅用于本机开发的资料、缓存和日志
+/.local/
+
 # 本地 SQLite（数据库在 D:\SQLlite，此处防误提交）
 *.db
 *.db-shm
