@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { OrbitWatchPanel } from './OrbitWatchPanel';
 import { SessionSyncPanel } from './SessionSyncPanel';
 import { isOrbitPairingId, type OrbitSnapshot, type OrbitState } from '../../shared/orbit';
 import {
@@ -134,6 +135,7 @@ export function OrbitPage() {
         )}
       </SettingsPanel>
       <SessionSyncPanel />
+      {confirmed && <OrbitWatchPanel key={suffix} online={state === 'online'} />}
       <p className="px-1 text-xs leading-relaxed text-keeper-ice/60">
         星环模型仅接收本次提交的公开文字，不附带历史、文件或人设。退出守岸人后清除临时凭据，下次启动需重新配对。要永久撤销授权，请在星环的设备管理中撤销对应编号。
       </p>

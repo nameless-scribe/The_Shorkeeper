@@ -25,6 +25,69 @@ export interface SyncChange {
   revision: number;
 }
 
+export interface WatchPlan {
+  source: 'azure' | 'fixture';
+  sourceUrl: string | null;
+  basis: string;
+  intervalHours: 1 | 6 | 24;
+  thresholdCny: number;
+  notifyFirst: boolean;
+  channel: 'inbox';
+  externalBudgetCny: 0;
+}
+
+export type WatchOutcome = 'running' | 'baseline' | 'changed' | 'unchanged' | 'unavailable' | 'invalid' | 'interrupted';
+
+export interface WatchEntry {
+  id: string;
+  watchId: string;
+  status: WatchOutcome;
+  previousCny: number | null;
+  currentCny: number | null;
+  createdAt: string;
+  readAt: string | null;
+  notice: boolean;
+}
+
+export interface WatchRule {
+  id: string;
+  enabled: boolean;
+  plan: WatchPlan;
+  dueAt: string | null;
+  lastCny: number | null;
+  latest: WatchEntry | null;
+}
+
+export interface WatchPage {
+  entries: WatchEntry[];
+  more: boolean;
+}
+
+export interface WatchBoard {
+  source: WatchPlan['source'];
+  rules: WatchRule[];
+  unread: number;
+  inbox: WatchPage;
+}
+
+// scope is an opaque UI revision, never the service grant or device credential.
+export type WatchAction =
+  | { type: 'refresh' }
+  | { type: 'preview'; scope: string; text: string; notifyFirst: boolean }
+  | { type: 'confirm' | 'discard' | 'read'; scope: string; id: string }
+  | { type: 'history'; scope: string; watchId: string | null; before: string | null };
+
+export type WatchView =
+  | { state: 'denied' | 'offline' | 'error' | 'busy' }
+  | (WatchBoard & {
+      state: 'ready';
+      scope: string;
+      proposal?: { id: string; plan: WatchPlan; uncertain: boolean };
+      history?: WatchPage;
+      notice?: string;
+      warning?: string;
+    });
+
 export type OrbitCatalog =
   | { state: 'off' | 'offline' | 'denied' | 'error' | 'loading' }
   | { state: 'ready'; models: string[]; dailyLimit: number; remaining: number; maxTokens: number };

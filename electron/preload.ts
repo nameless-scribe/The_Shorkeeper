@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { OrbitCatalog, OrbitSnapshot, SyncAction, SyncStatus } from '../src/shared/orbit';
+import type { OrbitCatalog, OrbitSnapshot, SyncAction, SyncStatus, WatchAction, WatchView } from '../src/shared/orbit';
 import type {
   AsrSettingsInfo,
   AsrSettingsPatch,
@@ -269,6 +269,7 @@ const shorekeeperApi = {
       ipcRenderer.invoke('stats:getTokenUsage'),
   },
   orbit: {
+    watch: (action: WatchAction): Promise<WatchView> => ipcRenderer.invoke('orbit:watch', action),
     syncStatus: (): Promise<SyncStatus> => ipcRenderer.invoke('orbit:syncStatus'),
     syncAction: (action: SyncAction, sessionId: string, count: number): Promise<SyncStatus> =>
       ipcRenderer.invoke('orbit:syncAction', { action, sessionId, count }),

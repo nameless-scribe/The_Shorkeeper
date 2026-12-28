@@ -1,17 +1,22 @@
 import { OrbitModels } from '../../src/orbit/models';
 import { OrbitConnection } from '../../src/orbit/connection';
 import { OrbitSync } from '../../src/orbit/sync';
+import { OrbitWatch, watchAction } from '../../src/orbit/watch';
 import { isOrbitPairingId } from '../../src/shared/orbit';
 import { requireRecord, requireString } from '../../src/shared/ipc-validation';
 import { trustedIpcMain as ipcMain } from './trusted-ipc';
 
-export const orbitConnection: OrbitConnection = new OrbitConnection(undefined, () => sync.kick());
+export const orbitConnection: OrbitConnection = new OrbitConnection(
+  undefined, () => sync.kick(), () => watch.clear(),
+);
 const sync = new OrbitSync(orbitConnection);
+const watch = new OrbitWatch(orbitConnection);
 export const orbitModels = new OrbitModels(orbitConnection);
 
 export function registerOrbitIpc(): void {
   ipcMain.handle('orbit:get', () => orbitConnection.snapshot());
   ipcMain.handle('orbit:models', () => orbitModels.catalog());
+  ipcMain.handle('orbit:watch', (_event, raw: unknown) => watch.run(watchAction(raw)));
   ipcMain.handle('orbit:syncStatus', () => sync.status());
   ipcMain.handle('orbit:syncAction', (_event, raw: unknown) => {
     const { action, sessionId, count } = requireRecord(raw);

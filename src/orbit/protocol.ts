@@ -46,6 +46,7 @@ export function requestOrbit(
 export function orbitJson(
   path: string, key: string, signal: AbortSignal, body?: Record<string, unknown>,
   timeout = 3000, maxLength = 2048,
+  monitor?: { deviceId: string; grantId?: string },
 ): Promise<Record<string, unknown>> {
   const port = process.env.ORBIT_DEVICES_PORT ?? '8081';
   if (!/^[0-9]{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
@@ -56,7 +57,11 @@ export function orbitJson(
       hostname: '127.0.0.1', port: Number(port), path: '/api/v1' + path,
       method: body ? 'POST' : 'GET', agent: false,
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
-      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: 'Bearer ' + key, 'Content-Type': 'application/json',
+        ...(monitor && { 'X-Orbit-Device': monitor.deviceId }),
+        ...(monitor?.grantId && { 'X-Orbit-Grant': monitor.grantId }),
+      },
     }, (res) => {
       const status = res.statusCode ?? 0;
       if (status !== 200 && status !== 409) {

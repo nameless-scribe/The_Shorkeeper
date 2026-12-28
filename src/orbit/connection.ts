@@ -32,7 +32,11 @@ export class OrbitConnection {
   private closing = false;
   private suspended = false;
 
-  constructor(private readonly send = requestOrbit, private readonly onOnline?: () => void) {}
+  constructor(
+    private readonly send = requestOrbit,
+    private readonly onOnline?: () => void,
+    private readonly onIdentityCleared?: () => void,
+  ) {}
 
   snapshot(): OrbitSnapshot {
     const session = this.session;
@@ -133,6 +137,7 @@ export class OrbitConnection {
     this.cancel();
     this.session = null;
     this.state = state;
+    this.onIdentityCleared?.();
   }
 
   private start(): void {

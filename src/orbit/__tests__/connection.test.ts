@@ -12,6 +12,14 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 
 describe('Orbit desktop pairing', () => {
+  it('clears identity-bound actions when the pairing is forgotten', () => {
+    const clear = vi.fn();
+    const client = new OrbitConnection(vi.fn<typeof requestOrbit>().mockResolvedValue(pending), undefined, clear);
+    client.pair(randomUUID());
+    client.forget();
+    expect(clear).toHaveBeenCalledOnce();
+  });
+
   it('accepts only UUID input and exposes no bearer or full identifier to the renderer', async () => {
     const id = randomUUID();
     expect(isOrbitPairingId(id)).toBe(true);
