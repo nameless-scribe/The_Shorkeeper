@@ -36,6 +36,7 @@ export function useAgentEvents(
   sessionId: string | null,
   onSessionNeeded?: () => Promise<string>,
   options?: {
+    syncVersion?: string;
     onRunFinished?: () => void;
     onRunStarted?: () => void;
     onRunStopped?: () => void;
@@ -233,7 +234,28 @@ export function useAgentEvents(
     };
   }, [sessionId, applyMessages]);
 
-  const send = async (text: string, attachments: WorkspaceAttachment[] = []) => {
+  // A remote append must never replace a streaming or optimistic response.
+  const refreshSynced = useCallback(async () => {
+    if (!sessionId || currentRunIdRef.current) return;
+    const generation = ++loadGenerationRef.current;
+    const list = await window.shorekeeper.messages.list(sessionId);
+    if (sessionIdRef.current === sessionId && generation === loadGenerationRef.current && !currentRunIdRef.current) {
+      applyMessages(toUiMessages(list));
+    }
+  }, [applyMessages, sessionId]);
+
+  useEffect(() => {
+    if (options?.syncVersion && !isRunning && !loadingMessages) {
+      void refreshSynced().catch(() => setError('同步消息读取失败，请重新打开会话。'));
+    }
+  }, [options?.syncVersion, refreshSynced, isRunning, loadingMessages]);
+
+  const cancelOrbit = async () => {
+    const runId = currentRunIdRef.current;
+    return runId ? window.shorekeeper.orbit.cancel(runId) : false;
+  };
+
+  const send = async (text: string, attachments: WorkspaceAttachment[] = [], orbitModel?: string) => {
     const trimmed = text.trim();
     if ((!trimmed && !attachments.length) || isRunning) return;
 
@@ -258,6 +280,7 @@ export function useAgentEvents(
       attachments: attachments.length ? attachments : undefined,
       createdAt: Date.now(),
     };
+    loadGenerationRef.current++;
     applyMessages((prev) => [...prev, userMsg]);
     setError(null);
 
@@ -266,6 +289,7 @@ export function useAgentEvents(
         sessionId: activeSessionId,
         message: trimmed,
         attachments,
+        ...(orbitModel ? { orbitModel } : {}),
       }),
       (message) => {
         // IPC 自身失败时主进程没有机会持久化消息；撤回乐观消息，避免界面伪装成已发送。
@@ -282,5 +306,5 @@ export function useAgentEvents(
     }
   };
 
-  return { messages, loadingMessages, isRunning, error, agentPlan, send };
+  return { messages, loadingMessages, isRunning, error, agentPlan, send, cancelOrbit };
 }

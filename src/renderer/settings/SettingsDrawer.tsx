@@ -21,6 +21,7 @@ const TasksPage = lazyPage(() => import('./TasksPage'), 'TasksPage');
 const UserTodosPage = lazyPage(() => import('./UserTodosPage'), 'UserTodosPage');
 const DocumentsPage = lazyPage(() => import('./DocumentsPage'), 'DocumentsPage');
 const McpPage = lazyPage(() => import('./McpPage'), 'McpPage');
+const OrbitPage = lazyPage(() => import('./OrbitPage'), 'OrbitPage');
 const SkillsPage = lazyPage(() => import('./SkillsPage'), 'SkillsPage');
 const ModelPage = lazyPage(() => import('./ModelPage'), 'ModelPage');
 const PerformancePage = lazyPage(() => import('./PerformancePage'), 'PerformancePage');
@@ -103,6 +104,7 @@ export function SettingsDrawer({ open, onClose, onConfigChange, requestedTab }: 
               {tab === 'erp' && <ErpPage />}
               {tab === 'skills' && <SkillsPage />}
               {tab === 'mcp' && <McpPage />}
+              {tab === 'orbit' && <OrbitPage />}
               {tab === 'model' && <ModelPage onConfigChange={onConfigChange} />}
               {tab === 'about' && <AboutPage />}
               {tab === 'disclaimer' && <DisclaimerPage />}

@@ -110,6 +110,7 @@ function registerMocks() {
 
   const handlers = {
     'appearance:get': () => appearance,
+    'orbit:models': () => ({ state: 'off' }),
     'app:status': () => ({
       model: 'test-model',
       profileName: 'UI Smoke',

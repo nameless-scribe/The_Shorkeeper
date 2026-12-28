@@ -13,11 +13,8 @@ import {
   insertMessage,
 } from '../db/repositories/messages';
 import { extractMemoriesFromSession, shouldAutoExtractMemories } from '../memory/summarizer';
-import {
-  archiveConversationToKnowledge,
-  buildArchiveConfirmation,
-  parseKnowledgeArchiveIntent,
-} from '../rag/conversation-knowledge';
+import { parseKnowledgeArchiveIntent } from '../rag/conversation-knowledge';
+import { conversationArchiveTool, executeKnowledgeArchiveIntent } from '../rag/conversation-knowledge-handler';
 import { getPerformanceSettings } from '../config/performance';
 import {
   compressSessionIfNeeded,
@@ -58,6 +55,13 @@ async function* streamText(runId: string, text: string): AsyncGenerator<AgUiEven
 }
 
 export interface RunOrchestratorOptions {
+  orbit?: {
+    model: string;
+    complete: import('../orbit/models').OrbitModels['complete'];
+    save: typeof import('../db/repositories/orbit-sync').savePublicText;
+  };
+  /** Original user body before attachment manifests/previews; supplied by trusted IPC. */
+  userIntentText?: string;
   persistMessages?: boolean;
   /** 运行来源：普通聊天、定时任务或语音通话；写入 task_runs.kind */
   kind?: TaskRunKind;
@@ -102,6 +106,7 @@ export async function* runOrchestrator(
     triggerRef: options?.resumeCheckpointId ? `checkpoint:${options.resumeCheckpointId}` : options?.triggerRef ?? null,
   });
   let assistantMessageId: string | null = null;
+  let userMessageId: string | undefined;
   const transition = (
     phase: Parameters<typeof lifecycle.transition>[0],
     reason?: Parameters<typeof lifecycle.transition>[1],
@@ -123,8 +128,12 @@ export async function* runOrchestrator(
   const persistMessage = (role: 'user' | 'assistant', content: string): void => {
     const activityId = telemetry.recordPersistenceStart(`${role}_message`);
     try {
-      const message = insertMessage(session?.id ?? sessionId ?? 'unknown', role, content);
+      const target = session?.id ?? sessionId ?? 'unknown';
+      const message = options?.orbit
+        ? options.orbit.save(target, role, content)
+        : insertMessage(target, role, content);
       if (role === 'assistant') assistantMessageId = message?.id ?? null;
+      else userMessageId = message?.id;
       telemetry.recordPersistenceEnd(activityId, 'succeeded');
     } catch (error) {
       telemetry.recordPersistenceEnd(
@@ -147,6 +156,35 @@ export async function* runOrchestrator(
   transition('running');
 
   try {
+    if (options?.orbit) {
+      // Managed chat is a single public turn. Do not load private profiles, tools, history or background extraction.
+      const { model, complete } = options.orbit;
+      telemetry.setModel(model);
+      recorder.setModel(model);
+      if (persistMessages && !signal?.aborted) persistMessage('user', userMessage);
+      const answer = await complete(runId, model, userMessage, signal);
+      if (!answer || signal?.aborted) {
+        finishRun('cancelled', 'cancelled', '已取消');
+        yield ev.runError(runId, '已取消', session.id);
+        return;
+      }
+      transition('finalizing');
+      const { text, promptTokens, completionTokens } = answer;
+      if (promptTokens !== null && completionTokens !== null) {
+        telemetry.recordUsage(promptTokens, completionTokens, 0);
+        try {
+          recordTokenUsage({ sessionId: session.id, model, promptTokens, completionTokens, cachedTokens: 0 });
+        } catch {
+          console.warn('[orbit] 本地用量统计未写入');
+        }
+      }
+      if (persistMessages) persistMessage('assistant', text);
+      finishRun('finished', 'finished');
+      yield ev.textDelta(runId, text);
+      yield ev.runFinished(runId);
+      return;
+    }
+
     let restored: RunCheckpoint | undefined;
     if (options?.resumeCheckpointId) {
       if (options.kind && options.kind !== 'chat') throw new Error('检查点继续仅支持聊天任务');
@@ -167,14 +205,29 @@ export async function* runOrchestrator(
       persistMessage('user', restored ? '从运行记录继续原任务，确认新增一段执行额度。' : userMessage);
     }
 
-    const archiveIntent = parseKnowledgeArchiveIntent(userMessage);
-    if (!restored && archiveIntent.triggered) {
-      const result = await archiveConversationToKnowledge(
-        session.id,
-        archiveIntent.scope,
-        signal,
-      );
-      const reply = buildArchiveConfirmation(result);
+    const intentText = options?.userIntentText ?? userMessage;
+    const archiveIntent = parseKnowledgeArchiveIntent(intentText);
+    if (!restored && options?.kind !== 'scheduled' && archiveIntent.triggered) {
+      const callId = 'quick-archive-1';
+      const tool = conversationArchiveTool;
+      const args = { scope: archiveIntent.scope };
+      recorder.stepStart(callId, tool.name, resolveToolContract(tool));
+      telemetry.recordToolStart(callId, tool.name);
+      transition('waiting_tool');
+      yield { type: 'tool_call_start', runId, callId, name: tool.name, args };
+      const result = await executeKnowledgeArchiveIntent(archiveIntent.scope, buildPermissionPolicy(), {
+        sessionId: session.id, runId, callId, workspaceRoot: ensureWorkspaceDir(),
+        signal: signal ?? new AbortController().signal,
+      }, userMessageId);
+      recorder.stepEnd(callId, tool.name, result);
+      telemetry.recordToolEnd(callId, result.success, result.error, result.errorCategory);
+      yield { type: 'tool_call_end', runId, callId, result };
+      if (!result.success) {
+        finishRun(signal?.aborted ? 'cancelled' : 'error', signal?.aborted ? 'cancelled' : 'error', result.error);
+        yield ev.runError(runId, result.error ?? '知识归档失败', session.id);
+        return;
+      }
+      const reply = result.output;
       if (signal?.aborted) {
         finishRun('cancelled', 'cancelled', '已取消');
         yield ev.runError(runId, '已取消', session.id);
@@ -190,8 +243,8 @@ export async function* runOrchestrator(
       return;
     }
 
-    const scheduleIntent = parseScheduleReminderIntent(userMessage);
-    if (!restored && scheduleIntent.triggered) {
+    const scheduleIntent = parseScheduleReminderIntent(intentText);
+    if (!restored && options?.kind !== 'scheduled' && scheduleIntent.triggered) {
       let quickStep = 0;
       let quickCallId = '';
       const reply = await executeScheduleReminderIntent(scheduleIntent, signal, {

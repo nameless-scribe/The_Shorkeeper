@@ -14,6 +14,12 @@ describe('run error presentation', () => {
     );
   });
 
+  it('does not encourage resubmission after an uncertain managed run', () => {
+    const text = formatRunErrorForUser('星环请求结果未确认', 'r-orbit');
+    expect(text).toContain('r-orbit');
+    expect(text).not.toContain('请重试');
+  });
+
   it('keeps cancellation concise', () => {
     expect(formatRunErrorForUser('AbortError: cancelled', 'run-123')).toBe('已取消');
     expect(getRunRecoveryAdvice('cancelled')).toBeNull();

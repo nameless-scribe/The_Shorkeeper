@@ -139,6 +139,7 @@ function registerMocks() {
 
   const handlers = {
     'appearance:get': () => appearance,
+    'orbit:models': () => ({ state: 'off' }),
     'app:status': () => ({
       model: 'qwen-plus', profileName: 'P0 UI Smoke', baseUrl: 'http://127.0.0.1',
       apiConfigured: true, databasePath: 'isolated',

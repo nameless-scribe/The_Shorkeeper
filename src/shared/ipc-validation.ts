@@ -1,3 +1,4 @@
+import { isOrbitModel } from './orbit';
 import type {
   AgentSendPayload,
   AppearanceAssetSlot,
@@ -198,6 +199,12 @@ export function parseAgentSendPayload(value: unknown): AgentSendPayload {
   if (resumeCheckpointId === '') throw new TypeError('检查点 ID 不能为空');
   if (resumeCheckpointId && (!sessionId || attachments.length)) throw new TypeError('继续检查点必须指定会话且不能附加新文件');
   if (resumeCheckpointId && message !== '确认继续一段') throw new TypeError('继续入口只接受明确确认；修改目标请发送新消息');
+  if (input.orbitModel !== undefined) {
+    if (!isOrbitModel(input.orbitModel) || !sessionId || resumeCheckpointId || attachments.length || message.length > 2000) {
+      throw new TypeError('星环仅接受本次公开文字，最多 2000 字符，不可携带附件或继续检查点');
+    }
+    return { sessionId, message, attachments, orbitModel: input.orbitModel };
+  }
   return { sessionId, message, attachments, ...(resumeCheckpointId ? { resumeCheckpointId } : {}) };
 }
 

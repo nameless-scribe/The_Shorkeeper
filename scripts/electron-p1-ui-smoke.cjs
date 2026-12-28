@@ -104,6 +104,7 @@ function registerMocks() {
   };
   const handlers = {
     'appearance:get': () => defaultAppearance,
+    'orbit:models': () => ({ state: 'off' }),
     'app:status': () => ({ model: 'test', profileName: 'P1 UI', baseUrl: '', apiConfigured: false, databasePath: 'isolated' }),
     'sessions:current': () => ({ id: 'session-p1-ui', title: 'P1 UI', createdAt: now, updatedAt: now, assistantMode: 'focus' }),
     'messages:list': () => [],

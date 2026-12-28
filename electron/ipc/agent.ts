@@ -13,6 +13,8 @@ import { cancelAllPendingPermissions } from './permission';
 import { cancelAllPendingQuestions } from './ask';
 import { formatAttachmentsForMessage } from '../../src/workspace/import';
 import { enrichAttachmentsMessage } from '../../src/workspace/attachment-preparse';
+import { orbitModels } from './orbit';
+import { isLocalOnly, savePublicText } from '../../src/db/repositories/orbit-sync';
 import { runOrchestrator } from '../../src/agent/orchestrator';
 import { getRunCheckpointInfo } from '../../src/db/repositories/run-checkpoints';
 import { listErpRunReports } from '../../src/db/repositories/erp-work-reports';
@@ -46,6 +48,9 @@ export function registerAgentIpc() {
     }
 
     const resolvedSessionId = session.id;
+    if (payload.orbitModel && isLocalOnly(resolvedSessionId)) {
+      return { ok: false, error: '星环已禁用此私密会话的托管调用' };
+    }
     const controller = acquireSessionRun(resolvedSessionId);
     if (!controller) {
       return { ok: false, error: '上一条消息仍在处理中' };
@@ -60,12 +65,8 @@ export function registerAgentIpc() {
     let presenceSettled = false;
 
     try {
-      const baseMessage = formatAttachmentsForMessage(
-        payload.message,
-        payload.attachments ?? [],
-      );
-      const userMessage = await enrichAttachmentsMessage(
-        baseMessage,
+      const userMessage = payload.orbitModel ? payload.message : await enrichAttachmentsMessage(
+        formatAttachmentsForMessage(payload.message, payload.attachments ?? []),
         payload.attachments ?? [],
       );
 
@@ -73,7 +74,12 @@ export function registerAgentIpc() {
         userMessage,
         resolvedSessionId,
         controller.signal,
-        { resumeCheckpointId: payload.resumeCheckpointId },
+        {
+          resumeCheckpointId: payload.resumeCheckpointId, userIntentText: payload.message,
+          ...(payload.orbitModel ? {
+            orbit: { model: payload.orbitModel, complete: orbitModels.complete.bind(orbitModels), save: savePublicText },
+          } : {}),
+        },
       )) {
         if (controller.signal.aborted) break;
 

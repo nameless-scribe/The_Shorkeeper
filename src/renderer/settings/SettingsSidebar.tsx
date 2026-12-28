@@ -17,6 +17,7 @@ export type SettingsTab =
   | 'erp'
   | 'skills'
   | 'mcp'
+  | 'orbit'
   | 'model'
   | 'about'
   | 'disclaimer';
@@ -40,6 +41,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'plugins', label: '插件', icon: '🧩' },
       { id: 'skills', label: '技能', icon: '✨' },
       { id: 'mcp', label: 'MCP', icon: '🔌' },
+      { id: 'orbit', label: '星环连接', icon: '🪐' },
     ],
   },
   {
@@ -169,6 +171,7 @@ export const SETTINGS_TAB_TITLES: Record<SettingsTab, { title: string; subtitle:
   erp: { title: 'ERP 报工', subtitle: '专用浏览器、账号与连接状态', icon: '🧾' },
   skills: { title: '技能', subtitle: 'Agent Skills 包', icon: '✨' },
   mcp: { title: 'MCP', subtitle: 'Model Context Protocol 服务器', icon: '🔌' },
+  orbit: { title: '星环连接', subtitle: '本机设备与连接状态', icon: '🪐' },
   model: { title: 'API 设置', subtitle: '模型协议与接入配置', icon: '🔑' },
   about: { title: '关于与更新', subtitle: '版本信息与联网更新', icon: 'ℹ️' },
   disclaimer: { title: '免责声明', subtitle: '使用须知', icon: '⚠️' },

@@ -15,6 +15,8 @@ import { describeMicButton, levelToPercent, mergeTranscript, shouldAutoSend } fr
 
 interface InputBarProps {
   disabled?: boolean;
+  managed?: boolean;
+  onNote?: (text: string) => Promise<void>;
   onSend: (text: string, attachments: WorkspaceAttachment[]) => void;
   onModelChange?: () => void;
   /** 外部预填的草稿（例如收件箱回链）：只填入输入框，不自动发送 */
@@ -23,7 +25,7 @@ interface InputBarProps {
   voiceSettingsNonce?: number;
 }
 
-export function InputBar({ disabled, onSend, onModelChange, draft, voiceSettingsNonce }: InputBarProps) {
+export function InputBar({ disabled, managed, onNote, onSend, onModelChange, draft, voiceSettingsNonce }: InputBarProps) {
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<WorkspaceAttachment[]>([]);
   const [importError, setImportError] = useState<string | null>(null);
@@ -63,6 +65,14 @@ export function InputBar({ disabled, onSend, onModelChange, draft, voiceSettings
     };
   }, [voiceSettingsNonce]);
 
+  const noteLock = useRef(false);
+  const [savingNote, setSavingNote] = useState(false);
+  const managedRef = useRef(managed);
+  managedRef.current = managed;
+  useEffect(() => {
+    if (managed && voiceStatus === 'recording') cancel();
+  }, [cancel, managed, voiceStatus]);
+
   const addAttachments = useCallback((items: WorkspaceAttachment[]) => {
     if (!items.length) return;
     setAttachments((prev) => [...prev, ...items]);
@@ -73,12 +83,26 @@ export function InputBar({ disabled, onSend, onModelChange, draft, voiceSettings
     (raw: string) => {
       const value = raw.trim();
       if ((!value && !attachments.length) || disabled) return;
+      if (managedRef.current !== managed || (managed && (attachments.length || value.length > 2000))) return;
+      if (noteLock.current) return;
+      if (onNote) {
+        noteLock.current = true;
+        setSavingNote(true);
+        void onNote(value).then(() => {
+          if (textRef.current === raw) applyText('');
+          setImportError(null);
+        }).catch(() => setImportError('留言未确认，请核对本机会话和同步状态。')).finally(() => {
+          noteLock.current = false;
+          setSavingNote(false);
+        });
+        return;
+      }
       onSend(value, attachments);
       applyText('');
       setAttachments([]);
       setImportError(null);
     },
-    [applyText, attachments, disabled, onSend],
+    [applyText, attachments, disabled, managed, onNote, onSend],
   );
 
   const submit = () => submitWith(textRef.current);
@@ -106,7 +130,7 @@ export function InputBar({ disabled, onSend, onModelChange, draft, voiceSettings
 
   const handleDrop = async (e: DragEvent) => {
     e.preventDefault();
-    if (disabled) return;
+    if (disabled || managed) return;
     try {
       const paths = [...e.dataTransfer.files].map((file) =>
         window.shorekeeper.workspace.getPathForFile(file),
@@ -126,7 +150,7 @@ export function InputBar({ disabled, onSend, onModelChange, draft, voiceSettings
   };
 
   const mic = describeMicButton({
-    sttEnabled: voice.sttEnabled,
+    sttEnabled: !managed && voice.sttEnabled,
     disabled: Boolean(disabled),
     pushToTalk: voice.pushToTalk,
     status: voiceStatus,
@@ -215,6 +239,9 @@ export function InputBar({ disabled, onSend, onModelChange, draft, voiceSettings
         </div>
       )}
 
+      {managed && (attachments.length > 0 || text.trim().length > 2000) && (
+        <p role="alert" className="mb-2 text-xs text-keeper-ice/80">星环仅支持 2000 字符内的公开文字，请移除附件并检查长度。</p>
+      )}
       {(importError || voiceError) && (
         <p className="mb-2 text-[10px] text-red-300/90">{importError ?? voiceError}</p>
       )}
@@ -232,6 +259,7 @@ export function InputBar({ disabled, onSend, onModelChange, draft, voiceSettings
       )}
 
       <div className="flex items-end gap-2 rounded-2xl border border-keeper-silver/20 bg-keeper-navyDeep/50 p-2">
+        {!managed && <>
         <button
           type="button"
           disabled={disabled}
@@ -260,6 +288,7 @@ export function InputBar({ disabled, onSend, onModelChange, draft, voiceSettings
         </button>
 
         <ModelQuickSwitcher disabled={disabled} onModelChange={onModelChange} />
+        </>}
 
         <textarea
           value={text}
@@ -267,12 +296,13 @@ export function InputBar({ disabled, onSend, onModelChange, draft, voiceSettings
           onKeyDown={onKeyDown}
           disabled={disabled}
           rows={1}
-          placeholder="输入消息，Enter 发送；可拖入文本、Word、Excel 等文件…"
+          placeholder={onNote ? '写一条跨端公开留言…' : managed ? '向本机模型发送公开文字…' : '输入消息，Enter 发送；可拖入文本、Word、Excel 等文件…'}
           className="max-h-28 min-h-[36px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm text-keeper-ice placeholder:text-keeper-ice/35 focus:outline-none disabled:opacity-50"
         />
         <button
           type="submit"
-          disabled={disabled || (!text.trim() && !attachments.length)}
+          disabled={disabled || savingNote || (!text.trim() && !attachments.length)
+            || (managed && (attachments.length > 0 || text.trim().length > 2000))}
           className="rounded-xl bg-keeper-cyan px-4 py-2 text-sm font-medium text-keeper-navyDeep shadow-cyanSm transition hover:bg-keeper-cyanDim hover:shadow-cyan disabled:cursor-not-allowed disabled:bg-keeper-navy disabled:text-keeper-ice/30 disabled:shadow-none"
         >
           发送

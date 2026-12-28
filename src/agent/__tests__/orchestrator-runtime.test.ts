@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   validateCheckpoint: vi.fn(),
   loopStopReason: undefined as undefined | 'budget_exhausted' | 'awaiting_input',
   assistantMode: 'focus' as 'focus' | 'organize' | 'review' | 'companion',
+  resolvePermission: vi.fn(async (..._args: unknown[]) => 'deny'),
 }));
 
 vi.mock('../../db/repositories/run-checkpoints', () => ({
@@ -31,7 +32,10 @@ vi.mock('../checkpoint-tracker', () => ({
   checkpointEnvironment: () => 'a'.repeat(64),
   validateCheckpointFiles: (...args: unknown[]) => state.validateCheckpoint(...args),
 }));
-vi.mock('../permissions', () => ({ ensureWorkspaceDir: () => 'isolated-test-workspace' }));
+vi.mock('../permissions', () => ({
+  ensureWorkspaceDir: () => 'isolated-test-workspace',
+  resolveToolPermission: (...args: unknown[]) => state.resolvePermission(...args),
+}));
 
 vi.mock('../../db/state', () => ({
   isDatabaseReady: () => state.databaseReady,
@@ -155,8 +159,12 @@ vi.mock('../../scheduler/reminder-handler', () => ({
   executeScheduleReminderIntent: vi.fn(),
 }));
 
+import { loadModelRuntimeConfig } from '../../models/config';
 import { runOrchestrator } from '../orchestrator';
 import { buildSystemPromptParts } from '../context-builder';
+import { archiveConversationToKnowledge, parseKnowledgeArchiveIntent } from '../../rag/conversation-knowledge';
+import { parseScheduleReminderIntent } from '../../scheduler/reminder-intent';
+import { getActiveSkillResolution } from '../../skills/state';
 
 describe('orchestrator runtime boundaries', () => {
   beforeEach(() => {
@@ -177,6 +185,61 @@ describe('orchestrator runtime boundaries', () => {
     state.setTaskRunModel.mockReset();
     state.acknowledgeTaskRun.mockReset();
     state.databaseReady = true;
+    state.resolvePermission.mockClear();
+    vi.mocked(archiveConversationToKnowledge).mockClear();
+  });
+
+  it.each(['ok', 'denied', 'cancelled'])('keeps managed chat isolated on %s', async (outcome) => {
+    vi.mocked(loadModelRuntimeConfig).mockClear();
+    const complete = vi.fn(async () => {
+      if (outcome === 'denied') throw new Error('星环模型权限不可用');
+      return outcome === 'ok' ? { text: '本机回复', promptTokens: 3, completionTokens: 2 } : null;
+    });
+    const events = [];
+    const orbit = { model: 'local-test', complete, save: state.insertMessage };
+    for await (const event of runOrchestrator('保存到知识库', 's', undefined, { orbit })) events.push(event);
+    expect(complete).toHaveBeenCalledWith(expect.any(String), 'local-test', '保存到知识库', undefined);
+    expect(loadModelRuntimeConfig).not.toHaveBeenCalled();
+    expect(state.loopInput).toBeNull();
+    expect(archiveConversationToKnowledge).not.toHaveBeenCalled();
+    expect(state.scheduleMemory).not.toHaveBeenCalled();
+    expect(state.scheduleCompress).not.toHaveBeenCalled();
+    expect(state.insertMessage).toHaveBeenCalledTimes(outcome === 'ok' ? 2 : 1);
+    expect(state.recordTokenUsage).toHaveBeenCalledTimes(outcome === 'ok' ? 1 : 0);
+    expect(events.at(-1)?.type).toBe(outcome === 'ok' ? 'run_finished' : 'run_error');
+    if (outcome === 'cancelled') expect(events.at(-1)).toMatchObject({ message: '已取消' });
+  });
+
+  it('passes only the original user body to shortcuts while keeping attachments for skill routing', async () => {
+    const enriched = '[用户已上传以下文件到工作区]\n- 任务.xlsx\n\n分析附件\n\n[工作区附件已解析]\n每天18点提醒我下班';
+    for await (const _event of runOrchestrator(enriched, 's', undefined, { userIntentText: '分析附件' })) { /* drain */ }
+    expect(parseKnowledgeArchiveIntent).toHaveBeenLastCalledWith('分析附件');
+    expect(parseScheduleReminderIntent).toHaveBeenLastCalledWith('分析附件');
+    expect(getActiveSkillResolution).toHaveBeenLastCalledWith(enriched);
+    expect(archiveConversationToKnowledge).not.toHaveBeenCalled();
+  });
+
+  it('does not archive when the shared permission layer denies the shortcut', async () => {
+    vi.mocked(parseKnowledgeArchiveIntent).mockReturnValueOnce({ triggered: true, scope: 'session' });
+    const events = [];
+    for await (const event of runOrchestrator('把对话保存到知识库', 's')) events.push(event);
+    expect(state.resolvePermission).toHaveBeenCalledOnce();
+    expect(archiveConversationToKnowledge).not.toHaveBeenCalled();
+    expect(events.some((event) => event.type === 'run_error')).toBe(true);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'tool_call_end', result: expect.objectContaining({ success: false, errorCategory: 'permission_denied' }) }));
+  });
+
+  it.each(['voice', 'scheduled'] as const)('keeps %s input on its intended execution path', async (kind) => {
+    vi.mocked(parseKnowledgeArchiveIntent).mockReturnValueOnce({ triggered: true, scope: 'session' });
+    for await (const _event of runOrchestrator('保存到知识库', 's', undefined, { kind })) { /* drain */ }
+    if (kind === 'scheduled') {
+      expect(state.loopInput).not.toBeNull();
+      expect(state.resolvePermission).not.toHaveBeenCalled();
+    } else {
+      expect(state.loopInput).toBeNull();
+      expect(state.resolvePermission).toHaveBeenCalledOnce();
+    }
+    expect(archiveConversationToKnowledge).not.toHaveBeenCalled();
   });
 
   it.each(['budget_exhausted', 'awaiting_input'] as const)('persists the partial summary without marking %s as finished', async (reason) => {

@@ -1,0 +1,39 @@
+import { OrbitModels } from '../../src/orbit/models';
+import { OrbitConnection } from '../../src/orbit/connection';
+import { OrbitSync } from '../../src/orbit/sync';
+import { isOrbitPairingId } from '../../src/shared/orbit';
+import { requireRecord, requireString } from '../../src/shared/ipc-validation';
+import { trustedIpcMain as ipcMain } from './trusted-ipc';
+
+export const orbitConnection: OrbitConnection = new OrbitConnection(undefined, () => sync.kick());
+const sync = new OrbitSync(orbitConnection);
+export const orbitModels = new OrbitModels(orbitConnection);
+
+export function registerOrbitIpc(): void {
+  ipcMain.handle('orbit:get', () => orbitConnection.snapshot());
+  ipcMain.handle('orbit:models', () => orbitModels.catalog());
+  ipcMain.handle('orbit:syncStatus', () => sync.status());
+  ipcMain.handle('orbit:syncAction', (_event, raw: unknown) => {
+    const { action, sessionId, count } = requireRecord(raw);
+    if (!isOrbitPairingId(sessionId) || typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0
+        || (action !== 'start' && action !== 'stop' && action !== 'private' && action !== 'retry')) {
+      throw new TypeError('无效的同步操作');
+    }
+    return sync.act(action, sessionId, count);
+  });
+  ipcMain.handle('orbit:note', (_event, id: unknown, value: unknown) => {
+    if (!isOrbitPairingId(id)) throw new TypeError('无效的会话编号');
+    sync.note(id, requireString(value, '公开留言', { maxLength: 2000 }).trim());
+  });
+  ipcMain.handle('orbit:cancel', (_event, runId: unknown) => {
+    if (!isOrbitPairingId(runId)) throw new TypeError('无效的星环运行编号');
+    return orbitModels.cancel(runId);
+  });
+  ipcMain.handle('orbit:pair', (_event, id: unknown) => {
+    if (!isOrbitPairingId(id)) throw new TypeError('无效的星环配对编号');
+    return orbitConnection.pair(id.toLowerCase());
+  });
+  ipcMain.handle('orbit:pause', () => orbitConnection.pause());
+  ipcMain.handle('orbit:resume', () => orbitConnection.resume());
+  ipcMain.handle('orbit:forget', () => orbitConnection.forget());
+}

@@ -27,6 +27,7 @@ const erpConnection = { state: 'browser_open', origin: erpSettings.origin, brows
 function registerMocks() {
   const handlers = {
     'appearance:get': () => defaultAppearance,
+    'orbit:models': () => ({ state: 'off' }),
     'app:status': () => ({ model: 'test', profileName: 'ERP UI', baseUrl: '', apiConfigured: false, databasePath: 'isolated' }),
     'sessions:current': () => ({ id: 'session-erp-ui', title: 'ERP UI', createdAt: now, updatedAt: now, assistantMode: 'focus' }),
     'messages:list': () => [], 'model:getProfiles': () => ({ activeId: null, profiles: [] }),

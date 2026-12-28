@@ -52,7 +52,8 @@ export function formatRunErrorForUser(message: string, runId?: string): string {
   const category = classifyRunError(message);
   if (category === 'cancelled') return '已取消';
 
-  const advice = getRunRecoveryAdvice(category);
+  // Managed errors already state the recovery action. A new submission would use a separate reservation.
+  const advice = message.startsWith('星环') ? null : getRunRecoveryAdvice(category);
   return [
     message.trim() || '运行失败',
     advice ? `建议：${advice}` : '',

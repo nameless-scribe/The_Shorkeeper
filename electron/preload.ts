@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { OrbitCatalog, OrbitSnapshot, SyncAction, SyncStatus } from '../src/shared/orbit';
 import type {
   AsrSettingsInfo,
   AsrSettingsPatch,
@@ -266,6 +267,19 @@ const shorekeeperApi = {
   stats: {
     getTokenUsage: (): Promise<TokenUsageSummaryInfo> =>
       ipcRenderer.invoke('stats:getTokenUsage'),
+  },
+  orbit: {
+    syncStatus: (): Promise<SyncStatus> => ipcRenderer.invoke('orbit:syncStatus'),
+    syncAction: (action: SyncAction, sessionId: string, count: number): Promise<SyncStatus> =>
+      ipcRenderer.invoke('orbit:syncAction', { action, sessionId, count }),
+    note: (id: string, text: string): Promise<void> => ipcRenderer.invoke('orbit:note', id, text),
+    models: (): Promise<OrbitCatalog> => ipcRenderer.invoke('orbit:models'),
+    cancel: (runId: string): Promise<boolean> => ipcRenderer.invoke('orbit:cancel', runId),
+    get: (): Promise<OrbitSnapshot> => ipcRenderer.invoke('orbit:get'),
+    pair: (id: string): Promise<OrbitSnapshot> => ipcRenderer.invoke('orbit:pair', id),
+    pause: (): Promise<OrbitSnapshot> => ipcRenderer.invoke('orbit:pause'),
+    resume: (): Promise<OrbitSnapshot> => ipcRenderer.invoke('orbit:resume'),
+    forget: (): Promise<OrbitSnapshot> => ipcRenderer.invoke('orbit:forget'),
   },
   presence: {
     get: (): Promise<AgentPresenceState> => ipcRenderer.invoke('presence:get'),

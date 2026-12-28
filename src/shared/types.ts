@@ -200,6 +200,7 @@ export interface ContextSourceDetailInfo {
 }
 
 export interface AgentSendPayload {
+  orbitModel?: string;
   sessionId?: string;
   message: string;
   attachments?: WorkspaceAttachment[];

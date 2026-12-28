@@ -10,6 +10,9 @@ import { TitleBar } from './components/TitleBar';
 import { AgentWorkflowStrip } from './components/AgentWorkflowStrip';
 import { AgentPlanPanel } from './components/AgentPlanPanel';
 import { MessageList } from './components/MessageList';
+import { useSessionSync } from './hooks/useSessionSync';
+import { NOTE, OrbitPicker } from './components/OrbitPicker';
+import { useOrbitCatalog } from './hooks/useOrbitCatalog';
 import { InputBar } from './components/InputBar';
 import { SettingsDrawer } from './settings/SettingsDrawer';
 import { SessionHistoryPanel } from './components/SessionHistoryPanel';
@@ -32,6 +35,12 @@ export function ChatPage() {
   const [draftPrompt, setDraftPrompt] = useState<{ text: string; nonce: number } | null>(null);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [voiceSettingsNonce, setVoiceSettingsNonce] = useState(0);
+  const orbit = useOrbitCatalog(historyRefreshKey, settingsOpen);
+  const note = orbit.model === NOTE;
+  const { status: sync } = useSessionSync(orbit.catalog.state !== 'off' || note, sessionId);
+  const noteAllowed = sync?.state === 'active' && !['different', 'denied'].includes(sync.link);
+  const managedAvailable = note ? noteAllowed : orbit.available && sync?.state !== 'private';
+  const [noteVersion, setNoteVersion] = useState(0);
   const voicePrefsRef = useRef({ enabled: false, autoPlay: false });
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
@@ -129,11 +138,12 @@ export function ChatPage() {
     [remapPlayingId],
   );
 
-  const { messages, loadingMessages, isRunning, error, agentPlan, send } = useAgentEvents(sessionId, ensureSession, {
+  const { messages, loadingMessages, isRunning, error, agentPlan, send, cancelOrbit } = useAgentEvents(sessionId, ensureSession, {
+    syncVersion: sync?.state === 'active' ? [sync.suffix, sync.cursor, noteVersion].join('/') : undefined,
     onRunFinished: bumpHistory,
     onRunStarted: stopSpeech,
     onRunStopped: stopSpeech,
-    onAssistantReplyFinished: handleAssistantReplyFinished,
+    onAssistantReplyFinished: orbit.model ? undefined : handleAssistantReplyFinished,
     onAssistantMessagePersisted: handleAssistantMessagePersisted,
   });
 
@@ -143,6 +153,7 @@ export function ChatPage() {
   );
 
   const handleNewChat = useCallback(async () => {
+    if (orbit.model && isRunning) return;
     stopSpeech();
     if (isRunning) {
       await window.shorekeeper.agent.abort();
@@ -151,11 +162,11 @@ export function ChatPage() {
     setSessionId(session.id);
     setAssistantMode(session.assistantMode);
     bumpHistory();
-  }, [bumpHistory, isRunning, stopSpeech]);
+  }, [bumpHistory, isRunning, orbit.model, stopSpeech]);
 
   const handleSelectSession = useCallback(
     async (id: string) => {
-      if (id === sessionId) return;
+      if (id === sessionId || (orbit.model && isRunning)) return;
       stopSpeech();
       if (isRunning) {
         await window.shorekeeper.agent.abort();
@@ -164,7 +175,7 @@ export function ChatPage() {
       setSessionId(session.id);
       setAssistantMode(session.assistantMode);
     },
-    [sessionId, isRunning, stopSpeech],
+    [sessionId, isRunning, orbit.model, stopSpeech],
   );
 
   const handleAssistantModeChange = useCallback(async (mode: AssistantMode) => {
@@ -217,6 +228,8 @@ export function ChatPage() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <TitleBar
             status={status}
+            orbitLabel={orbit.model ? '星环 · ' + (note ? '跨端留言' : orbit.model)
+              + (managedAvailable ? '' : ' · 暂不可用') : undefined}
             assistantMode={assistantMode}
             assistantModeDisabled={!sessionId || isRunning}
             onAssistantModeChange={(mode) => void handleAssistantModeChange(mode)}
@@ -238,7 +251,7 @@ export function ChatPage() {
           <MessageList
             messages={messages}
             loading={loadingMessages}
-            voiceEnabled={voiceEnabled}
+            voiceEnabled={!orbit.model && voiceEnabled}
             speechPlayingId={playingId}
             speechLoadingId={loadingId}
             onSpeechToggle={(id, text) => void playText(id, text)}
@@ -248,9 +261,18 @@ export function ChatPage() {
               {error ?? voiceError}
             </div>
           )}
+          <OrbitPicker sync={sync} catalog={orbit.catalog} model={orbit.model} onChange={orbit.setModel}
+            running={isRunning} cancel={cancelOrbit} />
           <InputBar
-            disabled={isRunning || !status?.apiConfigured}
-            onSend={(text, attachments) => send(text, attachments)}
+            managed={Boolean(orbit.model)}
+            disabled={isRunning || (orbit.model ? !managedAvailable : !status?.apiConfigured)}
+            onNote={note ? async (text) => {
+              if (!sessionId || !noteAllowed) throw new Error('会话未开启同步');
+              await window.shorekeeper.orbit.note(sessionId, text);
+              setNoteVersion(v => v + 1);
+              bumpHistory();
+            } : undefined}
+            onSend={(text, attachments) => send(text, attachments, orbit.model || undefined)}
             onModelChange={refreshStatus}
             draft={draftPrompt}
             voiceSettingsNonce={voiceSettingsNonce}

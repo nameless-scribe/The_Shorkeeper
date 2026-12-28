@@ -4,6 +4,7 @@ import { AssistantModeSwitcher } from './AssistantModeSwitcher';
 
 interface TitleBarProps {
   status: AppStatus | null;
+  orbitLabel?: string;
   assistantMode: AssistantMode;
   assistantModeDisabled?: boolean;
   onAssistantModeChange: (mode: AssistantMode) => void;
@@ -27,6 +28,7 @@ function formatConnectionLabel(status: AppStatus): string {
 
 export function TitleBar({
   status,
+  orbitLabel,
   assistantMode,
   assistantModeDisabled,
   onAssistantModeChange,
@@ -50,16 +52,20 @@ export function TitleBar({
         <h1 className="text-sm font-semibold tracking-wide text-keeper-ice">
           The Shorekeeper
         </h1>
-        <p className="truncate text-xs text-keeper-ice/60" title={status?.apiConfigured ? `${formatConnectionLabel(status)} 已连接` : '未配置 API Key'}>
-          {status?.apiConfigured ? (
-            <>
-              <span className="text-keeper-cyan drop-shadow-accent">◆</span>{' '}
-              {formatConnectionLabel(status)} 已连接
-            </>
-          ) : (
-            <span className="text-amber-300/90">未配置 API Key</span>
-          )}
-        </p>
+        {orbitLabel ? (
+          <p className="truncate text-xs text-keeper-cyan" title={orbitLabel}>{orbitLabel}</p>
+        ) : (
+          <p className="truncate text-xs text-keeper-ice/60" title={status?.apiConfigured ? `${formatConnectionLabel(status)} 已连接` : '未配置 API Key'}>
+            {status?.apiConfigured ? (
+              <>
+                <span className="text-keeper-cyan drop-shadow-accent">◆</span>{' '}
+                {formatConnectionLabel(status)} 已连接
+              </>
+            ) : (
+              <span className="text-amber-300/90">未配置 API Key</span>
+            )}
+          </p>
+        )}
       </div>
 
       <div className="no-drag flex shrink-0 items-center gap-2">
@@ -71,6 +77,7 @@ export function TitleBar({
         <div className="flex gap-1">
           <button
             type="button"
+            disabled={Boolean(orbitLabel && assistantModeDisabled && !historyOpen)}
             onClick={onToggleHistory}
             className={`flex h-7 w-7 items-center justify-center rounded-lg ${
               historyOpen
@@ -104,6 +111,7 @@ export function TitleBar({
           </button>
           <button
             type="button"
+            disabled={Boolean(orbitLabel && assistantModeDisabled)}
             onClick={onNewChat}
             className="flex h-7 items-center rounded-lg px-2 text-xs text-keeper-ice/60 hover:bg-keeper-cyan/10 hover:text-keeper-cyan"
             title="新对话"
@@ -112,9 +120,10 @@ export function TitleBar({
           </button>
           <button
             type="button"
+            disabled={Boolean(orbitLabel)}
             onClick={onOpenCall}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-keeper-ice/50 hover:bg-keeper-cyan/10 hover:text-keeper-cyan"
-            title="语音通话"
+            title={orbitLabel ? '星环只支持文字，切换到独立配置后可通话' : '语音通话'}
           >
             📞
           </button>

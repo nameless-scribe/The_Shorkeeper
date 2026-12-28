@@ -18,6 +18,7 @@ import { registerWorldbookIpc } from './ipc/worldbook';
 import { registerMemoryIpc } from './ipc/memory';
 import { registerStatsIpc } from './ipc/stats';
 import { registerPresenceIpc } from './ipc/presence';
+import { orbitConnection, registerOrbitIpc } from './ipc/orbit';
 import { registerWindowIpc } from './ipc/window';
 import { registerTasksIpc } from './ipc/tasks';
 import { registerUserTasksIpc } from './ipc/user-tasks';
@@ -151,6 +152,7 @@ function clearStartupTimers(): void {
 }
 
 async function settleRuntimeForShutdown(): Promise<void> {
+  const orbitStopped = orbitConnection.shutdown();
   try {
     await shutdownErpConnectionService();
   } catch (error) {
@@ -171,6 +173,7 @@ async function settleRuntimeForShutdown(): Promise<void> {
   }
   const printing = shutdownPdfPrintRuntime();
   if (printing) console.warn(`[shutdown] 中止 ${printing} 个进行中的 PDF 渲染`);
+  await orbitStopped;
   const result = await coordinateRuntimeShutdown({
     beginSessionRunShutdown,
     cancelAllPendingPermissions,
@@ -259,6 +262,7 @@ if (ownsSingleInstanceLock) app.whenReady().then(async () => {
   registerUpdateIpc();
 
   if (databaseOk) {
+    registerOrbitIpc();
     registerAgentIpc();
     registerSessionIpc();
     registerProfileIpc();
@@ -314,10 +318,14 @@ if (ownsSingleInstanceLock) app.whenReady().then(async () => {
     // 启动后延迟做一次有界校对，不阻塞首窗；唤醒后再做局部校对。
     startProactivityRuntime();
     removePowerLifecycle = bindPowerLifecycle(powerMonitor, {
-      // 休眠只停 cron 与一次性计时器；安静时段推迟的执行保留，唤醒后按原计划补跑。
-      suspend: () => stopScheduler({ keepDeferred: true }),
+      // 保留安静时段推迟的执行，唤醒时先校对设备授权与序号。
+      suspend: () => {
+        orbitConnection.suspend();
+        stopScheduler({ keepDeferred: true });
+      },
       resume: () => {
         if (isAppQuitting()) return;
+        orbitConnection.wake();
         reloadScheduler();
         wakeProactivityRuntime();
         getWindowManager().reconcileVisibility();
