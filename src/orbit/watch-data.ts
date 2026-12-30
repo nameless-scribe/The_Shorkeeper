@@ -23,7 +23,7 @@ function instant(value: unknown): string {
   return value;
 }
 
-// Rebuild the projection field by field. Never pass a raw server object to the renderer.
+/** 逐字段校验报价源、提醒渠道和预算，只向界面返回认可的字段，避免直接透传服务端对象。 */
 export function watchPlan(raw: unknown, source: WatchPlan['source']): WatchPlan {
   const p = requireRecord(raw);
   check(p.source === source && p.channel === 'inbox' && p.externalBudgetCny === 0);
@@ -46,6 +46,7 @@ export function watchPlan(raw: unknown, source: WatchPlan['source']): WatchPlan 
 
 const outcomes: WatchOutcome[] = ['running', 'baseline', 'changed', 'unchanged', 'unavailable', 'invalid', 'interrupted'];
 
+/** 规则历史必须属于指定规则，收件箱则只接受带提醒标记的记录。 */
 export function watchEntry(raw: unknown, rule: string | null): WatchEntry {
   const e = requireRecord(raw);
   const status = outcomes.find(s => s === e.status);
@@ -60,6 +61,7 @@ export function watchEntry(raw: unknown, rule: string | null): WatchEntry {
   };
 }
 
+/** 校验启用状态与下次采样时间是否一致，最近一次检查也必须属于本条规则。 */
 export function watchRule(raw: unknown, source: WatchPlan['source']): WatchRule {
   const r = requireRecord(raw);
   const id = watchId(r.id);
@@ -72,6 +74,7 @@ export function watchRule(raw: unknown, source: WatchPlan['source']): WatchRule 
   };
 }
 
+/** 拒绝页内重复编号和声称有下一页的空页，避免界面沿用相同游标反复请求。 */
 export function watchPage(raw: unknown, rule: string | null): WatchPage {
   const p = requireRecord(raw);
   check(Array.isArray(p.entries) && p.entries.length <= 30 && (!p.more || p.entries.length > 0));
@@ -80,6 +83,7 @@ export function watchPage(raw: unknown, rule: string | null): WatchPage {
   return { entries, more: requireBoolean(p.more, '下一页') };
 }
 
+/** 核对规则编号唯一，确保每条收件箱提醒都能在本次返回的规则中找到来源。 */
 export function watchBoard(raw: Record<string, unknown>): WatchBoard {
   const { source, unread, rules } = raw;
   check(source === 'azure' || source === 'fixture');

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SyncStatus } from '@/shared/orbit';
 
+/** 按需轮询主进程中的同步状态。会话不匹配或读取失败时隐藏旧快照，防止沿用上一会话的权限。 */
 export function useSessionSync(enabled: boolean, sessionId?: string | null) {
   const [value, setValue] = useState<SyncStatus>();
   const [error, setError] = useState(false);

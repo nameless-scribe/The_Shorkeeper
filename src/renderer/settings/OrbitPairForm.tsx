@@ -10,6 +10,7 @@ interface Props {
   onPair: (id: string, origin?: string) => void;
 }
 
+/** 云端配对前先匿名检查站点。更换连接方式或网址后清空原编号和检查结果。 */
 export function OrbitPairForm({ busy, onPair }: Props) {
   const [target, setTarget] = useState<'local' | 'cloud'>('local');
   const [input, setInput] = useState('');
@@ -22,6 +23,7 @@ export function OrbitPairForm({ busy, onPair }: Props) {
 
   useEffect(() => {
     if (!check?.ok) return;
+    // 比主进程的五分钟有效期提前五秒收起配对入口，给提交操作留出时间。
     const timer = setTimeout(() => setCheck(undefined), 295_000);
     return () => clearTimeout(timer);
   }, [check]);

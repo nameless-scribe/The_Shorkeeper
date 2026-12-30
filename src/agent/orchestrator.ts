@@ -129,6 +129,7 @@ export async function* runOrchestrator(
     const activityId = telemetry.recordPersistenceStart(`${role}_message`);
     try {
       const target = session?.id ?? sessionId ?? 'unknown';
+      // 托管问答通过专用保存函数同时记录公开标记，独立聊天不会进入星环的待发队列。
       const message = options?.orbit
         ? options.orbit.save(target, role, content)
         : insertMessage(target, role, content);
@@ -157,7 +158,7 @@ export async function* runOrchestrator(
 
   try {
     if (options?.orbit) {
-      // Managed chat is a single public turn. Do not load private profiles, tools, history or background extraction.
+      // 星环只处理本轮公开文字。此分支结束后直接返回，跳过私人配置、工具、历史消息和后台提取。
       const { model, complete } = options.orbit;
       telemetry.setModel(model);
       recorder.setModel(model);

@@ -268,6 +268,7 @@ const shorekeeperApi = {
     getTokenUsage: (): Promise<TokenUsageSummaryInfo> =>
       ipcRenderer.invoke('stats:getTokenUsage'),
   },
+  // 只暴露具体的星环操作和可展示的结果，设备凭据及带凭据的网络请求由主进程管理。
   orbit: {
     watch: (action: WatchAction): Promise<WatchView> => ipcRenderer.invoke('orbit:watch', action),
     syncStatus: (): Promise<SyncStatus> => ipcRenderer.invoke('orbit:syncStatus'),

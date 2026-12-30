@@ -6,6 +6,7 @@ import {
   SettingsLoading, SettingsPanel, SettingsPrimaryButton, SettingsSecondaryButton,
 } from './components/settings-ui';
 
+/** 结合本地分享状态和远端连接状态提示下一步，优先说明私密、身份变更和停止待确认等限制。 */
 function details(s: SyncStatus) {
   if (s.state === 'private') return '此会话已锁定为星环私密，无法同步或使用星环模型。独立配置仍遵循原设置。';
   if (s.state === 'another') return '已选择另一段会话。请从历史会话切回原会话，停止同步后再选择。';
@@ -35,10 +36,12 @@ export function SessionSyncPanel() {
   if (!s) return <SettingsLoading />;
   const selected = ['active', 'closing', 'conflict'].includes(s.state);
   const canStart = ['local', 'closed'].includes(s.state) && s.link === 'online';
+  // 固定用户预览时的会话编号和消息条数，提交时由主进程再次核对。
   const choose = (action: SyncAction) => {
     setFailed(false);
     setPreview({ action, sessionId: s.sessionId, count: s.preview });
   };
+  /** 同一时间只提交一次操作，失败后关闭旧预览，等待用户重新核对。 */
   async function commit(action: SyncAction, id: string, count: number) {
     if (writing.current) return;
     writing.current = true;

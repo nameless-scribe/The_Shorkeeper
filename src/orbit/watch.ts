@@ -22,6 +22,7 @@ interface Binding {
   pending?: Pending;
 }
 
+/** 按操作类型核对 IPC 入参及字段数量。界面只传提案编号，确认用的规则内容由主进程保管。 */
 export function watchAction(raw: unknown): WatchAction {
   const r = requireRecord(raw);
   const count = Object.keys(r).length;
@@ -46,6 +47,7 @@ export function watchAction(raw: unknown): WatchAction {
   throw new TypeError('无效的报价操作');
 }
 
+/** 在主进程保管监控授权和待确认提案。界面拿到的 scope 只用于识别操作是否属于当前授权。 */
 export class OrbitWatch {
   private binding?: Binding;
   private busy = false;
@@ -59,6 +61,7 @@ export class OrbitWatch {
     this.binding = undefined;
   }
 
+  /** 请求前后都核对连接，丢弃断开或更换配对后才到达的响应。 */
   private async call(access: Access, path: string, grantId?: string, body?: Record<string, unknown>) {
     if (access.signal.aborted) throw new Error('连接已断开');
     const result = await this.send('/monitors' + path, access, access.signal, body, 6000, 96 * 1024,
@@ -69,6 +72,7 @@ export class OrbitWatch {
     return result;
   }
 
+  /** 设备、授权编号或报价源变化时重新生成操作范围，原预览随旧绑定一起失效。 */
   private async board(access: Access) {
     const response = await this.call(access, '');
     const grantId = watchId(response.grantId);
@@ -88,13 +92,14 @@ export class OrbitWatch {
     };
   }
 
+  /** 串行处理监控操作。刷新只读取最新数据，确认结果未知时由用户决定是否沿用原提案重试。 */
   async run(action: WatchAction): Promise<WatchView> {
     const access = this.connection.deviceAccess();
     if (!access) return { state: 'offline' };
     if (this.busy) return { state: 'busy' };
     this.busy = true;
     try {
-      // A fresh read also catches revocation and grant rotation during a disconnect.
+      // 操作前先读最新授权，识别离线期间发生的撤权或重新授权。
       const { board, binding } = await this.board(access);
       if (action.type === 'refresh') return this.view(board, binding);
       if (action.scope !== binding.scope) {
@@ -112,7 +117,7 @@ export class OrbitWatch {
               ? '规则重复或提案已变更，请核对已有规则。'
               : '已达到 10 条规则上限，请在星环核对。' });
           }
-          // A response can be lost after the transaction commits. Never mint a replacement id.
+          // 回执丢失时事务可能已提交。保留原编号及提案内容，防止重试时创建另一条规则。
           binding.pending.uncertain = true;
           return this.view(board, binding);
         }
@@ -133,6 +138,7 @@ export class OrbitWatch {
     }
   }
 
+  /** 在已核对的授权范围内处理分页、已读和提案。只有确认操作会将预览提交为正式规则。 */
   private async act(
     action: Exclude<WatchAction, { type: 'refresh' }>, access: Access, board: WatchBoard, binding: Binding,
   ): Promise<Ready> {
@@ -165,6 +171,7 @@ export class OrbitWatch {
       binding.pending = undefined;
       return this.view(board, binding);
     }
+    // 使用主进程保存的原始草稿和用户核对过的方案，回执内容一致后才能清除待确认状态。
     const { requestId, draft, accepted } = pending;
     pending.uncertain = true;
     const rule = watchRule(await this.call(access, '', grantId, { requestId, draft, accepted }), board.source);

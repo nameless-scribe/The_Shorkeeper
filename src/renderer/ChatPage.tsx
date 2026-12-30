@@ -38,6 +38,7 @@ export function ChatPage() {
   const orbit = useOrbitCatalog(historyRefreshKey, settingsOpen);
   const note = orbit.model === NOTE;
   const { status: sync } = useSessionSync(orbit.catalog.state !== 'off' || note, sessionId);
+  // 已分享的会话允许离线留言。模型推理还要求目录和额度可用，并排除星环私密会话。
   const noteAllowed = sync?.state === 'active' && !['different', 'denied'].includes(sync.link);
   const managedAvailable = note ? noteAllowed : orbit.available && sync?.state !== 'private';
   const [noteVersion, setNoteVersion] = useState(0);

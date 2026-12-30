@@ -17,6 +17,7 @@ const price = (n: number) => '¥' + n.toFixed(2);
 const time = (s: string) => new Date(s).toLocaleString('zh-CN', { hour12: false });
 const condition = (plan: WatchPlan) => '每 ' + plan.intervalHours + ' 小时 · 年费低于 ' + price(plan.thresholdCny);
 
+/** 离线时卸载在线面板并停止轮询，已启用的规则仍由星环服务调度。 */
 export function OrbitWatchPanel({ online }: { online: boolean }) {
   if (!online) return (
     <SettingsPanel title="报价监控与收件箱">
@@ -35,6 +36,7 @@ function ConnectedWatch() {
   const active = useRef(false);
   const scope = useRef('');
 
+  // 串行处理刷新和用户操作，授权范围变化后清空旧历史，避免显示上一份授权的数据。
   const run = useCallback(async (action: WatchAction, background = false) => {
     if (active.current) return;
     const current = ++generation.current;
@@ -68,7 +70,7 @@ function ConnectedWatch() {
   }, []);
 
   useEffect(() => {
-    // Delay the initial read until after StrictMode's mount/cleanup cycle.
+    // 将首次读取延迟到下一轮事件循环，避开 StrictMode 初次挂载后的清理和重新挂载。
     const refresh = () => void run({ type: 'refresh' }, true);
     const first = setTimeout(refresh, 0);
     const timer = setInterval(refresh, 10_000);
@@ -128,6 +130,7 @@ interface Actions {
   run: (action: WatchAction) => Promise<void>;
 }
 
+/** 展示主进程返回的报价预览，确认和重试都使用同一个提案编号。 */
 function Rules({ view, busy, run }: Actions) {
   const { proposal, scope } = view;
   const [text, setText] = useState('');

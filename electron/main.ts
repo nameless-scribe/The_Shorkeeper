@@ -168,6 +168,7 @@ function clearStartupTimers(): void {
 }
 
 async function settleRuntimeForShutdown(): Promise<void> {
+  // 先让星环停止心跳并尝试断开，与其他服务并行收尾，关闭运行环境前再等待其结束。
   const orbitStopped = orbitConnection.shutdown();
   try {
     await shutdownErpConnectionService();

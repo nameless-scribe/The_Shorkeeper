@@ -48,6 +48,7 @@ export function registerAgentIpc() {
     }
 
     const resolvedSessionId = session.id;
+    // 以主进程解析出的会话为准，避免界面状态过期时将已设为私密的对话发给星环。
     if (payload.orbitModel && isLocalOnly(resolvedSessionId)) {
       return { ok: false, error: '星环已禁用此私密会话的托管调用' };
     }
@@ -65,6 +66,7 @@ export function registerAgentIpc() {
     let presenceSettled = false;
 
     try {
+      // 星环只接收本次输入的文字，跳过独立模式下的附件读取和内容补充。
       const userMessage = payload.orbitModel ? payload.message : await enrichAttachmentsMessage(
         formatAttachmentsForMessage(payload.message, payload.attachments ?? []),
         payload.attachments ?? [],

@@ -250,6 +250,7 @@ export function useAgentEvents(
     }
   }, [options?.syncVersion, refreshSynced, isRunning, loadingMessages]);
 
+  // 只按当前运行编号请求取消，尚未收到运行编号时不能确认取消成功。
   const cancelOrbit = async () => {
     const runId = currentRunIdRef.current;
     return runId ? window.shorekeeper.orbit.cancel(runId) : false;

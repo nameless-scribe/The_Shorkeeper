@@ -25,6 +25,7 @@ const labels: Record<OrbitState, [string, string]> = {
   invalid: ['协议异常', '请检查两端的服务端口和版本，确认后重新配对。'],
 };
 
+/** 展示主进程维护的配对与心跳状态，模型、同步和报价的业务授权由星环分别管理。 */
 export function OrbitPage() {
   const [snapshot, setSnapshot] = useState<OrbitSnapshot>();
   const [error, setError] = useState(false);
@@ -58,6 +59,7 @@ export function OrbitPage() {
     };
   }, []);
 
+  /** 写入时暂停轮询并使先前的读取失效，避免旧快照覆盖刚完成的配对或断开操作。 */
   async function change(action: () => Promise<OrbitSnapshot>) {
     if (writing.current) return;
     const current = ++generation.current;

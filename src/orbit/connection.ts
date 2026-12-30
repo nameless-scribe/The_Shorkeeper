@@ -8,6 +8,7 @@ interface Session extends OrbitIdentity {
   confirmed: boolean;
 }
 
+/** 将需要结束本次配对的响应映射为界面状态。网络故障和服务端暂时出错时保留身份等待重连。 */
 function terminalState(error: unknown): OrbitState | null {
   if (!(error instanceof OrbitHttpError) || error.status >= 500) return null;
   switch (error.status) {
@@ -20,7 +21,7 @@ function terminalState(error: unknown): OrbitState | null {
   }
 }
 
-/** A restored pairing stays paused until the user explicitly reconnects. */
+/** 在主进程维护星环配对、心跳和在线租期。恢复已保存的身份后保持暂停，等用户主动重连。 */
 export class OrbitConnection {
   private store?: typeof orbitIdentityStore;
   private remembered = false;
@@ -43,6 +44,7 @@ export class OrbitConnection {
     private readonly probe = checkCloud,
   ) {}
 
+  /** 启动时只加载一次本地身份。解密失败时保留异常状态，防止新配对静默覆盖原记录。 */
   restore(store: typeof orbitIdentityStore): void {
     if (this.store || this.session || this.closing) return;
     this.store = store;
@@ -57,6 +59,7 @@ export class OrbitConnection {
     }
   }
 
+  /** 仅在用户明确要求且云端配对已在线时保存身份。保存失败不影响本次连接。 */
   remember(): OrbitSnapshot {
     const session = this.session;
     if (!session?.confirmed || !session.origin.startsWith('https:') || this.remembered
@@ -72,6 +75,7 @@ export class OrbitConnection {
     return this.snapshot();
   }
 
+  /** 匿名核对目标站点并短暂缓存结果。开始新检查时废弃上次请求，避免迟到响应覆盖新站点。 */
   async check(input: string): Promise<OrbitCheck> {
     this.checking?.abort();
     this.checked = undefined;
@@ -94,6 +98,7 @@ export class OrbitConnection {
     }
   }
 
+  /** 为界面生成不含凭据的快照。租期已过或时钟回拨导致剩余时间异常时，暂时显示重连中。 */
   snapshot(): OrbitSnapshot {
     const session = this.session;
     const remaining = this.onlineUntil - Date.now();
@@ -111,11 +116,12 @@ export class OrbitConnection {
     };
   }
 
-  /** Main process only. Never return this capability through IPC. */
+  /** 仅供主进程调用，返回值含设备凭据，禁止通过 IPC 传给渲染进程。 */
   modelAccess() {
     return this.deviceAccess();
   }
 
+  /** 为当前在线身份提供统一的取消信号，断开时让依赖该身份的请求一起失效。 */
   deviceAccess() {
     if (!this.session?.confirmed || this.snapshot().state !== 'online' || this.closing) return null;
     this.modelScope ??= new AbortController();
@@ -123,13 +129,14 @@ export class OrbitConnection {
     return { deviceId: id, key, origin, bindingId, signal: this.modelScope.signal };
   }
 
+  /** 发起一次新配对。云端地址必须与刚核对的站点一致，过期后需重新检查。 */
   pair(id: string, cloud?: string): OrbitSnapshot {
     if (this.closing || this.suspended || this.session || this.storageError) return this.snapshot();
     if (cloud !== undefined && (!this.checked || this.checked.origin !== cloud
         || this.checked.expires <= Date.now())) throw new TypeError('请重新检查星环地址');
     this.checking?.abort();
     this.checked = undefined;
-    // A different server can reuse the same device UUID. Never inherit its pending outbox.
+    // 不同站点可能返回相同设备编号。每次配对另建本地绑定，防止继承旧身份的待发消息。
     this.session = {
       id, origin: cloud ?? localOrigin(), bindingId: randomUUID(),
       key: 'dev_' + randomBytes(32).toString('hex'), claimed: false, confirmed: false,
@@ -152,13 +159,14 @@ export class OrbitConnection {
   }
 
   forget(): OrbitSnapshot {
-    // A stale cancel from the pairing screen must not silently discard a live session.
+    // 只允许取消尚未确认的配对或忘记已暂停的身份，防止迟到的取消操作清除在线连接。
     if (!this.session?.confirmed || this.state === 'paused' || this.state === 'unconfirmed') {
       this.clear('off');
     }
     return this.snapshot();
   }
 
+  /** 挂起时取消在途操作，保留用户主动暂停的状态，唤醒时只恢复系统挂起的连接。 */
   suspend(): void {
     this.suspended = true;
     if (!this.session || this.closing) return;
@@ -172,6 +180,7 @@ export class OrbitConnection {
     if (!this.closing && this.state === 'suspended') this.start();
   }
 
+  /** 退出时尽力发送断开报告。等待超过上限即取消，正常退出保留用户选择记住的配对。 */
   async shutdown(): Promise<void> {
     this.closing = true;
     this.checking?.abort();
@@ -199,6 +208,7 @@ export class OrbitConnection {
     this.onlineUntil = 0;
   }
 
+  /** 停止网络活动并通知各模块丢弃与旧身份绑定的操作。忘记或授权失效时还需删除已保存的身份。 */
   private clear(state: OrbitState): void {
     this.cancel();
     if (!this.closing || state !== 'off') {
@@ -221,13 +231,14 @@ export class OrbitConnection {
     if (this.session) void this.sync(this.session);
   }
 
+  /** 驱动一轮认领、等待确认或心跳续期。只在收到匹配的在线回执后通知其他模块。 */
   private async sync(session: Session): Promise<void> {
     const controller = new AbortController();
     this.active = controller;
     const { signal } = controller;
     const { id, key, origin } = session;
     try {
-      // Reconcile the committed sequence after each lost response, sleep or reconnect.
+      // 首次认领成功后先查询服务端已提交的序号，再发下一次心跳，兼容回执丢失、休眠和重连。
       const presence = session.claimed
         ? await this.send('/' + id + '/status', key, signal, undefined, origin)
         : await this.send('/claim', key, signal, {
@@ -266,6 +277,7 @@ export class OrbitConnection {
     this.timer = setTimeout(() => void this.sync(session), this.state === 'pending' ? 2000 : 5000);
   }
 
+  /** 先停止定时心跳，再用服务端的最新序号报告断开。未收到匹配回执时保留未确认状态。 */
   private async disconnect({ id, key, origin }: Session): Promise<void> {
     this.cancel();
     this.state = 'pausing';

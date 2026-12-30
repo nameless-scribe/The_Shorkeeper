@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { OrbitCatalog, SyncStatus } from '@/shared/orbit';
 
+/** 跨端留言在选择器内使用独立标记，只参与会话同步，不发起推理。 */
 export const NOTE = '@note';
 
 interface Props {
@@ -41,6 +42,7 @@ export function OrbitPicker({ catalog, model, onChange, running, cancel, sync }:
   const local = sync?.state === 'private';
   if (!model && catalog.state === 'off' && !active) return null;
   const models = !local && catalog.state === 'ready' ? catalog.models : [];
+  // 等网关确认取消后再结束等待，回执丢失时保留重试入口。
   const stop = async () => {
     setPending(true);
     setUnconfirmed(false);

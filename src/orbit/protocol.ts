@@ -13,6 +13,7 @@ export class OrbitHttpError extends Error {
   }
 }
 
+/** 本机模式只允许替换回环服务的端口，不接受外部主机。 */
 export function localOrigin(): string {
   const port = process.env.ORBIT_DEVICES_PORT ?? '8081';
   if (!/^[0-9]{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
@@ -21,7 +22,7 @@ export function localOrigin(): string {
   return new URL('http://127.0.0.1:' + port).origin;
 }
 
-/** Accept a copied web entry point, never a path prefix, credentials, or a query string. */
+/** 把复制的星环网页地址归一为 HTTPS 站点，拒绝账号信息、查询参数和非入口路径。 */
 export function cloudOrigin(input: string): string {
   const raw = input.trim();
   const match = /^https:\/\/([a-z0-9.[\]:-]+)(?:\/(?:index\.html)?)?(?:#\/[a-z0-9/_-]*)?$/i.exec(raw);
@@ -35,6 +36,7 @@ export function cloudOrigin(input: string): string {
   return url.origin;
 }
 
+/** 匿名检查健康状态和版本格式，成功仅表明站点可应答，不创建或认领设备。 */
 export async function checkCloud(origin: string, signal: AbortSignal): Promise<string> {
   const probe = await orbitJson('/health', { origin: cloudOrigin(origin), key: '' }, signal, undefined, 8000);
   if (probe.status !== 'UP' || typeof probe.version !== 'string'
@@ -42,6 +44,7 @@ export async function checkCloud(origin: string, signal: AbortSignal): Promise<s
   return probe.version;
 }
 
+/** 校验配对状态、序号和租期组合，将服务端的在线截止时间换算为本机时间戳。 */
 function parsePresence(value: unknown, serverDate?: number): OrbitPresence {
   if (!value || typeof value !== 'object') throw new OrbitHttpError(400);
   const { status, sequence, onlineUntil } = value as Record<string, unknown>;
@@ -54,11 +57,11 @@ function parsePresence(value: unknown, serverDate?: number): OrbitPresence {
     return { status, sequence, onlineUntil: null };
   }
   const until = typeof onlineUntil === 'string' ? Date.parse(onlineUntil) : NaN;
-  // Windows can quantize the JVM and Electron clocks on different ticks. Tolerate one tick of
-  // timestamp skew, but never report a lease longer than 15 seconds from receipt.
+  // Windows 上 JVM 和 Electron 取时可能相差一个时钟刻度，允许少量误差。
+  // 即使存在误差，客户端从收到回执起最多也只显示 15 秒在线。
   const now = Date.now();
   const latest = now + 15_000;
-  // HTTPS Date has one-second precision. Round the remaining lease down on different clocks.
+  // HTTPS 的 Date 头精度只有秒，换算异机剩余租期时扣除一秒，避免高估。
   const remote = serverDate !== undefined && Number.isFinite(serverDate);
   const expires = remote ? now + (until - serverDate - 1000) : until;
   if (!Number.isFinite(expires) || expires > latest + 16 || sequence === 0) {
@@ -67,7 +70,7 @@ function parsePresence(value: unknown, serverDate?: number): OrbitPresence {
   return { status, sequence, onlineUntil: Math.min(expires, latest) };
 }
 
-// Each request stays on the verified pairing origin. Never follow redirects.
+/** 按配对时绑定的站点发送设备请求，拒绝跟随重定向，避免把凭据转交其他主机。 */
 export function requestOrbit(
   path: string,
   key: string,
@@ -80,6 +83,7 @@ export function requestOrbit(
     date => { serverDate = date; }).then(value => parsePresence(value, serverDate));
 }
 
+/** 统一处理星环 JSON 请求的站点校验、取消、超时和响应长度上限。监控授权仅随对应请求发送。 */
 export function orbitJson(
   path: string, access: { key: string; origin?: string }, signal: AbortSignal, body?: Record<string, unknown>,
   timeout = 3000, maxLength = 2048,
@@ -104,6 +108,7 @@ export function orbitJson(
     }, (res) => {
       if (secure && clock && res.headers.date) clock(Date.parse(res.headers.date));
       const status = res.statusCode ?? 0;
+      // 保留 409 的响应体以区分推理已取消和其他冲突。其余错误只向上层传递状态码。
       if (status !== 200 && status !== 409) {
         res.destroy();
         reject(new OrbitHttpError(status));

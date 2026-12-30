@@ -8,6 +8,7 @@ import { isOrbitPairingId } from '../../src/shared/orbit';
 import { requireRecord, requireString } from '../../src/shared/ipc-validation';
 import { trustedIpcMain as ipcMain } from './trusted-ipc';
 
+// 模型、同步和监控共用同一个配对实例。心跳成功时推进同步，清除身份时丢弃报价提案。
 export const orbitConnection: OrbitConnection = new OrbitConnection(
   undefined, () => sync.kick(), () => watch.clear(),
 );
@@ -15,7 +16,9 @@ const sync = new OrbitSync(orbitConnection);
 const watch = new OrbitWatch(orbitConnection);
 export const orbitModels = new OrbitModels(orbitConnection);
 
+/** 恢复本地配对并注册受信的星环 IPC。先校验渲染进程传来的数据，再交给各业务模块处理。 */
 export function registerOrbitIpc(): void {
+  // Linux 退回明文存储或无法识别后端时，禁止把配对凭据写入设置。
   const requireKeyring = () => {
     if (process.platform === 'linux' && ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())) {
       throw new Error('系统密钥环不可用');

@@ -13,11 +13,13 @@ function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+/** 托管推理只使用本次配对的星环服务。按运行编号保留发起时的身份，取消时沿用原站点。 */
 export class OrbitModels {
   private readonly pending = new Map<string, Access>();
 
   constructor(private readonly connection: OrbitConnection) {}
 
+  /** 仅接收零外部预算且额度、模型列表均有效的目录，区分未连接、离线和权限被拒。 */
   async catalog(): Promise<OrbitCatalog> {
     const access = this.connection.modelAccess();
     if (!access) return { state: this.connection.snapshot().confirmed ? 'offline' : 'off' };
@@ -36,6 +38,7 @@ export class OrbitModels {
     }
   }
 
+  /** 只取消本进程仍在等待的运行，收到对应编号的取消回执才返回成功。 */
   async cancel(runId: string): Promise<boolean> {
     const access = this.pending.get(runId);
     if (!access) return false;
@@ -44,11 +47,12 @@ export class OrbitModels {
         access, AbortSignal.timeout(3000), {});
       return reply.requestId === runId && reply.status === 'cancelled';
     } catch {
-      // No acknowledgement. Never substitute a local abort for confirmation from the gateway.
+      // 本地中止等待无法证明网关已取消，缺少回执时仍需提示结果未确认。
       return false;
     }
   }
 
+  /** 仅提交当前一条公开文字。用户停止或网关确认取消时返回 null，其他异常由调用方展示。 */
   async complete(runId: string, model: string, message: string, outer?: AbortSignal): Promise<OrbitAnswer | null> {
     const access = this.connection.modelAccess();
     if (!access || !isOrbitPairingId(runId) || !isOrbitModel(model) || this.pending.has(runId)) {
@@ -80,7 +84,7 @@ export class OrbitModels {
         if (error.status === 502 || error.status === 504) throw new Error('星环模型未能正常回复，请检查兼容服务');
       }
       if (!signal.aborted) {
-        // A lost response may already have consumed the reservation. Only query the original run.
+        // 回执丢失时额度可能已被占用。只回查原运行，避免重复推理或自动切换到私人配置。
         const state = await orbitJson('/model-runs/' + runId + '?deviceId=' + access.deviceId,
           access, signal).catch(() => null);
         if (state?.requestId === runId) {
